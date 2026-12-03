@@ -8,6 +8,21 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **miMic: a taxon that is constant in every tested sample no longer empties the leaf test.** miMic
+  returns a NaN p-value for such a taxon, and one NaN in its FDR correction made every leaf
+  non-significant, with no error. The adapter now leaves constant taxa out before calling miMic
+  (miMic itself is unchanged); their names are in the analysis record (`constant_taxa_removed`), and
+  the summary says how many. Results are now exactly those of the same data without that column.
+  Checked on the authors' example (two groups):
+  - S2, every 9th sample without a label and one taxon zero in all the labelled samples: the leaf
+    test found 0 taxa, now 19 (the tree test's 89 are unchanged);
+  - S3, an already-processed table uploaded as it is, with one constant column: the leaf test found
+    0 taxa, now 50 (the tree test's 64 are unchanged).
+  Runs without a constant taxon (including the authors' example itself) are unchanged. A taxon that
+  is zero in every sample was never affected (MIPMLP removes it). Reported to the authors:
+  `validation/mimic/FINDINGS-FOR-AUTHORS.md`.
+
 ### Added
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
   site's fonts embedded, no network) with every figure, its caption and method details exactly as the
