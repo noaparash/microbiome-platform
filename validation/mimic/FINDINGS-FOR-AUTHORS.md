@@ -1,8 +1,10 @@
 # mimic-da 1.0.1: findings for the authors
 
 Found while building the platform's adapter around miMic and checking it against the authors'
-own code. In every case miMic was run unchanged (mimic-da 1.0.1, Python 3.13, SciPy, statsmodels
-and pandas as in the platform's lock file). Earlier findings will be added here.
+own code. Every full miMic run was made with the package unchanged (mimic-da 1.0.1, Python 3.13,
+SciPy 1.18.1, statsmodels and pandas as in the platform's lock file). mimic-da does not require a
+particular SciPy version, and what a constant taxon does depends on it. Earlier findings will be
+added here.
 
 ## 1. One constant taxon silently empties the leaf test (found 2026-12-03)
 
@@ -15,6 +17,10 @@ If one taxon has the same value in every sample miMic tests, the plain leaf test
 2. `statsmodels` `multipletests(..., method="fdr_bh")` returns NaN for **every** p-value of a
    family that contains one NaN.
 3. Every comparison with NaN is False: `NaN < 0.05` and `NaN >= 0.05` are both False.
+
+**SciPy version.** For the Mann-Whitney test this starts with SciPy 1.18.0. With SciPy 1.7.3
+through 1.17.1 the same constant taxon gets p = 1.0 from the same call, so no NaN reaches the
+correction (1.6.3: see finding 2).
 
 In `calculate_all_imgs_tag_corr(mode="leaves")` the corrected leaf p-values are kept only if
 `corrected_p_values_r[e] < threshold_p`, so every leaf is dropped. The tree path uses the same
@@ -51,3 +57,35 @@ p-values before `multipletests` and treat those taxa as not significant).
 before calling miMic (`drop_constant_features` in `src/microplatform/engines/mimic.py`); the removed
 names are recorded with the results. `tests/test_mimic_constant.py` checks that the platform's
 result then equals the result without the column, exactly (same taxa, p-values and scores).
+
+## 2. A Mann-Whitney test that raises is counted as the most significant result (found 2026-12-07)
+
+In `calc_unique_corr` (`eval="man"`) a bare `except:` sets `p = 0` when `mannwhitneyu` raises, for
+any reason:
+
+```python
+try:
+    scc, p = mannwhitneyu(otu0, otu1)
+except:
+    scc, p = 0, 0
+scc = U1 - (len(otu0) * len(otu1)) / 2 + 0.5   # scc is overwritten, so only p = 0 remains
+```
+
+Both the tree test and the leaf test use this function. A p of 0 does not stop the tree descent
+(`p >= threshold_p` is False) and stays 0 after the FDR correction, with no message.
+
+**When it raises, for a taxon with the same value in every sample** (this call and its `except`
+branch, run on their own):
+
+| SciPy | Result of the call above |
+|---|---|
+| 1.6.3 | `ValueError: All numbers are identical in mannwhitneyu`, so **p = 0** |
+| 1.7.3, 1.9.3, 1.11.4, 1.13.1, 1.14.1, 1.15.3, 1.16.3, 1.17.1 | p = 1.0 |
+| 1.18.0, 1.18.1 | p = NaN (finding 1) |
+
+So with SciPy 1.6.3 a taxon that never changes would look like the strongest result. We checked the
+call, not a full miMic run on that version. mimic-da does not require a particular SciPy version.
+With SciPy 1.18.1, non-numeric values also raise (and give p = 0).
+
+**Suggested fix (for the authors to decide).** Catch only the expected error, give that taxon p = 1
+(or NaN, handled as in finding 1) and print a warning.
