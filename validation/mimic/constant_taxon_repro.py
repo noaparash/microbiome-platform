@@ -1,12 +1,12 @@
 """Reproduce finding 1 of FINDINGS-FOR-AUTHORS.md: one constant taxon silently breaks miMic's FDR.
 
 Uses only the authors' package (mimic-da 1.0.1) and their example data
-(tests/data/mimic_example: for_process.csv, tag.csv), exactly as their example_use.py does:
-apply_mimic(mode="preprocess") and then apply_mimic(eval="man", save=True). The only change is
-to the data. microplatform is imported once, for ``load_mimic``, which only imports miMic safely
-(PyTorch before Qt; no screen on a server) and changes nothing in it.
+(the example_data folder of the miMic repository: for_process.csv, tag.csv), exactly as their
+example_use.py does: apply_mimic(mode="preprocess") and then apply_mimic(eval="man", save=True).
+The only change is to the data. ``load_mimic`` only imports miMic safely (PyTorch before Qt; no
+screen on a server) and changes nothing in it.
 
-    python validation/mimic/constant_taxon_repro.py <example folder> <output folder>
+    python constant_taxon_repro.py <example_data folder> <output folder>
 
 Prints, for each case, the taxa miMic's tree test finds (just_mimic.csv) and the taxa only the plain
 leaf test finds (u_test_without_mimic.csv), with the constant column and without it.
@@ -14,6 +14,7 @@ leaf test finds (u_test_without_mimic.csv), with the constant column and without
 
 import contextlib
 import json
+import os
 import sys
 import warnings
 from pathlib import Path
@@ -23,10 +24,32 @@ import pandas as pd
 import statsmodels.stats.multitest as smt
 from scipy.stats import mannwhitneyu
 
-from microplatform.engines.mimic import load_mimic
-
 SPECIES = "s__bromii"   # Ruminococcus bromii: common in the example (81% of samples)
 UNLABELLED_EVERY = 9    # case S2: every 9th sample has no label (29 of 257)
+
+
+def load_mimic():
+    """miMic's apply_mimic. miMic's module calls matplotlib.use('Qt5Agg') when imported, which
+    matplotlib refuses on a server without a screen; only then is that call ignored."""
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    import MIPMLP  # noqa: F401  (PyTorch before Qt, needed on Windows)
+    import matplotlib
+
+    use = matplotlib.use
+
+    def use_unless_headless(backend, *args, **kwargs):
+        try:
+            use(backend, *args, **kwargs)
+        except ImportError as exc:
+            if "headless" not in str(exc):
+                raise
+
+    matplotlib.use = use_unless_headless
+    try:
+        from mimic_da import apply_mimic
+    finally:
+        matplotlib.use = use
+    return apply_mimic
 
 
 def the_mechanism():
@@ -52,7 +75,7 @@ def run(apply_mimic, processed, tag, folder: Path) -> dict:
 
 
 def main(example: Path, out: Path):
-    apply_mimic, _ = load_mimic()
+    apply_mimic = load_mimic()
     raw = pd.read_csv(example / "for_process.csv")
     tag = pd.read_csv(example / "tag.csv", index_col=0)
     column = next(c for c in raw.columns if c.endswith(";" + SPECIES))

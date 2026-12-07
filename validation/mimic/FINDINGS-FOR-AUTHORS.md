@@ -18,9 +18,9 @@ If one taxon has the same value in every sample miMic tests, the plain leaf test
    family that contains one NaN.
 3. Every comparison with NaN is False: `NaN < 0.05` and `NaN >= 0.05` are both False.
 
-**SciPy version.** For the Mann-Whitney test this starts with SciPy 1.18.0. With SciPy 1.7.3
-through 1.17.1 the same constant taxon gets p = 1.0 from the same call, so no NaN reaches the
-correction (1.6.3: see finding 2).
+**SciPy version.** For the Mann-Whitney test this starts with SciPy 1.18.0. In every version we
+tested from 1.7.3 to 1.17.1 the same constant taxon gets p = 1.0 from the same call, so no NaN
+reaches the correction (1.6.3: see finding 2).
 
 In `calculate_all_imgs_tag_corr(mode="leaves")` the corrected leaf p-values are kept only if
 `corrected_p_values_r[e] < threshold_p`, so every leaf is dropped. The tree path uses the same
@@ -37,8 +37,10 @@ constant in the uploaded table:
 
 A taxon that is zero in **every** sample is not a problem: MIPMLP removes it first.
 
-**Reproduce it** with the authors' example data and only their package:
-`python validation/mimic/constant_taxon_repro.py tests/data/mimic_example <output folder>`.
+**Reproduce it** with the authors' example data and only their package. In a Python 3.13
+environment (`pip install mimic-da==1.0.1 scipy==1.18.1 "pandas<3" legacy-cgi six`), run the attached
+script on the `example_data` folder of the miMic repository:
+`python constant_taxon_repro.py <miMic repository>/example_data <new output folder>`.
 It runs `apply_mimic` exactly as `example_use.py` does (preprocess, then `eval="man"`,
 `threshold_p=0.05`, `save=True`), with and without the constant column. The reference is the
 same data without the column, i.e. "as if the column had never been there".
