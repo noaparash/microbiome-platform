@@ -9,19 +9,15 @@ All notable changes to `microplatform`. The format follows
 ## [Unreleased]
 
 ### Fixed
-- **miMic: a taxon that is constant in every tested sample no longer empties the leaf test.** miMic
-  returns a NaN p-value for such a taxon, and one NaN in its FDR correction made every leaf
-  non-significant, with no error. The adapter now leaves constant taxa out before calling miMic
-  (miMic itself is unchanged); their names are in the analysis record (`constant_taxa_removed`), and
-  the summary says how many. Results are now exactly those of the same data without that column.
-  Checked on the authors' example (two groups):
-  - S2, every 9th sample without a label and one taxon zero in all the labelled samples: the leaf
-    test found 0 taxa, now 19 (the tree test's 89 are unchanged);
-  - S3, an already-processed table uploaded as it is, with one constant column: the leaf test found
-    0 taxa, now 50 (the tree test's 64 are unchanged).
-  Runs without a constant taxon (including the authors' example itself) are unchanged. A taxon that
-  is zero in every sample was never affected (MIPMLP removes it). Reported to the authors:
-  `validation/mimic/FINDINGS-FOR-AUTHORS.md`.
+- miMic at phylum level no longer ends in "Something went wrong on our side". With a table that names only two
+  ranks, miMic's post-hoc test goes one level deeper than the table has when its first test passes but no
+  kingdom or phylum is significant, and the authors' code fails with an `IndexError` (mimic-da 1.0.1, unchanged).
+  That one case now stops with a clear message and a fix ("Choose class or a finer taxonomy level"); every other
+  case runs as before. Only that error is translated, only for a table that shallow. The level chooser says
+  "miMic may stop here" at phylum.
+- miMic: taxa that have the same value in every tested sample are now left out before miMic runs, and are
+  listed in the run record (`constant_taxa_removed`) and counted in the summary. With SciPy 1.18, one such
+  taxon could make the leaf test report no significant taxa. Runs without such a taxon are unchanged.
 
 ### Added
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
