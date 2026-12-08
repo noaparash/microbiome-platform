@@ -3,7 +3,7 @@
 Found while building the platform's adapter around miMic and checking it against the authors'
 own code. Every full miMic run was made with the package unchanged (mimic-da 1.0.1, Python 3.13,
 SciPy 1.18.1, statsmodels and pandas as in the platform's lock file). mimic-da does not require a
-particular SciPy version, and what a constant taxon does depends on it. Earlier findings will be
+particular SciPy version, and what a constant taxon does depends on it. Further findings will be
 added here.
 
 ## 1. One constant taxon silently empties the leaf test (found 2026-12-03)
