@@ -22,6 +22,8 @@ If one taxon has the same value in every sample miMic tests, the plain leaf test
 tested from 1.7.3 to 1.17.1 the same constant taxon gets p = 1.0 from the same call, so no NaN
 reaches the correction (1.6.3: see finding 2).
 
+Why 1.18 differs: since SciPy 1.18.0, the continuity correction in mannwhitneyu follows the sign of U − mu (sign(0) = 0). When all values are tied, U − mu = 0 and the tie-corrected standard deviation is 0, so z = 0/0 = NaN. Up to 1.17 the correction always subtracted 0.5, giving −0.5/0 = −inf and p = 1.
+
 In `calculate_all_imgs_tag_corr(mode="leaves")` the corrected leaf p-values are kept only if
 `corrected_p_values_r[e] < threshold_p`, so every leaf is dropped. The tree path uses the same
 corrections (sister correction, `correct_first`) with the opposite comparisons (`>= threshold_p`,
@@ -99,7 +101,7 @@ sub-PCA for that group are identical (all zero, so identical after the log). The
 out is not: its values differ in the last digits. miMic then sees a feature that is not constant,
 and its rank-based tests (`mannwhitneyu`, `spearmanr`) rank the rounding noise as if it were data.
 
-**What we measured** (MIPMLP 1.2.19, scikit-learn 1.9.1, the miMic example data):
+**What we measured** (MIPMLP 1.2.19, scikit-learn 1.9.1, the miMic example data, 257 samples):
 
 - Every 9th sample was given no label, and one phylum (or class, order, family, genus) was set to zero in
   every labelled sample. The unlabelled samples still contain it, so preprocessing keeps it, but it is
@@ -107,15 +109,49 @@ and its rank-based tests (`mannwhitneyu`, `spearmanr`) rank the rounding noise a
   species, for the unlabelled-samples situation and for a pair of groups of a three-group split). In 14
   of them the feature carried noise: 2 to 19 distinct values, largest minus smallest between 4e-16 and
   4.7e-14 on values of magnitude 0.3 to 5.3 (at most 2.6e-15 of the feature's largest absolute value).
-  None at species level, where a group is mostly a single column.
 - The rows that went in were identical in all 14 (one distinct row). With `taxnomy_group="mean"` the same
   groups come out exact (one distinct value).
-- The noise comes from `PCA.fit_transform` in `SubPCAByTaxonomy.fit`. In a stand-alone test with
-  scikit-learn's PCA on identical rows, the `full` and `randomized` solvers returned differing rows, while
-  `covariance_eigh` (chosen when there are many more samples than columns, and for a single column)
-  returned identical ones.
+- The noise comes from the PCA of a group in `SubPCAByTaxonomy.fit` (`apply_pca`: `PCA(n_components=n)` and
+  `fit_transform`, with `svd_solver` left at its default, "auto"). We recorded the solver scikit-learn
+  chose (`pca._fit_svd_solver`) for the group in each case. The PCA is fitted on all 257 samples (one
+  component in all 14 cases), so with scikit-learn 1.9.1's "auto" policy the solver depends on the number of columns in the
+  group: up to 1,000 columns and at least 10 times as many samples as columns gives `covariance_eigh`
+  (here, up to 25 columns); more columns gives `full` (here, 27 or more).
+  - `full` (groups of 27 to 92 columns): all 9 cases had noise, 9 to 19 distinct values, up to 4.7e-14.
+    No case with this solver was exact.
+  - `covariance_eigh` (groups of 6 to 22 columns): 5 of the 606 cases had noise, and each had exactly one
+    sample that differed, by 4.4e-16 or 8.9e-16. It was the same
+    sample in all five: `a498`, the last row of the table. We did not find the reason, and could not
+    reproduce it with random numbers in a stand-alone PCA.
+  - No PCA ran for 3 of the cases.
+  - At species level every group in these cases is a single column (`covariance_eigh`), and none of the
+    164 cases there had noise. Whether noise appears therefore depends on the size of the group against
+    the number of samples, and on the taxonomy level; with a different table it can appear at species level.
+  - In a stand-alone test with random numbers (rows of one value in most of the samples), scikit-learn's
+    `full` and `randomized` solvers also returned differing rows.
 - The pattern depends on the number of threads: for the Firmicutes case below, 19 distinct values with 1
   thread and 18 with 16. The size of the noise did not change.
+
+The 14 cases (samples = rows the PCA was fitted on; columns = the group's columns in the PCA; "unlabelled" =
+the situation with every 9th sample unlabelled and the group zero in all labelled samples, "pair" = the group
+zero in the samples of two of three groups):
+
+| Level | Group | Situation | Samples | Columns | Solver | Distinct values | Largest minus smallest |
+|---|---|---|---|---|---|---|---|
+| phylum | Actinobacteria | unlabelled | 257 | 9 | covariance_eigh | 2 | 4.4e-16 |
+| phylum | Bacteroidetes | pair | 257 | 27 | full | 9 | 1.8e-14 |
+| phylum | Firmicutes | unlabelled | 257 | 66 | full | 19 | 4.7e-14 |
+| phylum | Firmicutes | pair | 257 | 92 | full | 15 | 4.4e-14 |
+| class | Bacteroidia | pair | 257 | 27 | full | 9 | 1.8e-14 |
+| class | Bacilli | unlabelled | 257 | 6 | covariance_eigh | 2 | 4.4e-16 |
+| class | Clostridia | unlabelled | 257 | 51 | full | 14 | 9.1e-15 |
+| class | Clostridia | pair | 257 | 66 | full | 9 | 7.1e-15 |
+| order | Bacteroidales | pair | 257 | 27 | full | 9 | 1.8e-14 |
+| order | Clostridiales | unlabelled | 257 | 51 | full | 14 | 9.1e-15 |
+| order | Clostridiales | pair | 257 | 66 | full | 9 | 7.1e-15 |
+| family | Bacteroidaceae | unlabelled | 257 | 8 | covariance_eigh | 2 | 4.4e-16 |
+| family | Lachnospiraceae | unlabelled | 257 | 22 | covariance_eigh | 2 | 8.9e-16 |
+| genus | Bacteroides | unlabelled | 257 | 8 | covariance_eigh | 2 | 4.4e-16 |
 
 **What it does in miMic.** For the 14 cases we ran miMic (tree test and leaf test, Mann-Whitney) on the
 processed table as it is, and on the same table without the noisy feature, 20 runs in all (the cases for a
@@ -136,11 +172,10 @@ distinct values of the feature, and runs `apply_mimic` (`eval="man"`, `threshold
 and without it. On our machine: 18 or 19 distinct values (16 or 1 thread), a spread of 4.7e-14; miMic's tree
 test finds 11 taxa with the feature, including Firmicutes, and 10 without it.
 
-**Suggested fix (for the authors to decide).** Either in MIPMLP: compute a group's components in a way that
-gives identical rows identical values (we did not test which, for example `transform` instead of
-`fit_transform`), or pass the group on unchanged when it is constant in the fitted samples; or in miMic: skip
-a taxon whose values differ by no more than rounding error before testing, as suggested in finding 1 for an
-exactly constant taxon.
+**Suggested fix (for the authors to decide).** Either in MIPMLP: make a group's components give identical
+rows identical values (we did not test a way to do this), or pass the group on unchanged when it is constant
+in the fitted samples; or in miMic: skip a taxon whose values differ by no more than rounding error before
+testing, as suggested in finding 1 for an exactly constant taxon.
 
 **What the platform does.** It leaves both packages unchanged and, before calling miMic, also removes a taxon
 whose spread over the tested samples is at most 1e-11 times its largest absolute value over all samples
@@ -148,6 +183,9 @@ whose spread over the tested samples is at most 1e-11 times its largest absolute
 measured here is at most about 3e-15 of that value, and the smallest realistic real difference (one read out
 of ten million, after the log) is about 6e-9. The removed names are recorded with the results.
 `tests/test_mimic_constant.py` checks that the platform's result then equals the result without the column,
-exactly. In the example data and the six states we built from it (every level from phylum to species; all samples
-and each pair of groups), every feature that is not exactly constant varies by at least 1e-2 in absolute
-value, so the tolerance changes nothing there.
+exactly. On the example data, in seven states built from it (the authors' own labels; three random groups A, B, C,
+for all samples and for each pair; the same with six common taxa multiplied by 10 in group A; with four taxa
+set to zero outside group C; with both changes; every 9th sample unlabelled with *Ruminococcus bromii* zero
+in the labelled samples; the same with the phylum Verrucomicrobia), at every taxonomy level from phylum to
+species, every feature that is not exactly constant varies by at least 1e-2 in absolute value over the tested
+samples, so the tolerance changes nothing there.
