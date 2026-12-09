@@ -91,3 +91,63 @@ With SciPy 1.18.1, non-numeric values also raise (and give p = 0).
 
 **Suggested fix (for the authors to decide).** Catch only the expected error, give that taxon p = 1
 (or NaN, handled as in finding 1) and print a warning.
+
+## 3. MIPMLP's sub-PCA turns identical rows into slightly different ones, and miMic's tests rank the difference (found 2026-12-08)
+
+When a group of taxa is absent from every sample that miMic tests, the rows that go into MIPMLP's
+sub-PCA for that group are identical (all zero, so identical after the log). The feature that comes
+out is not: its values differ in the last digits. miMic then sees a feature that is not constant,
+and its rank-based tests (`mannwhitneyu`, `spearmanr`) rank the rounding noise as if it were data.
+
+**What we measured** (MIPMLP 1.2.19, scikit-learn 1.9.1, the miMic example data):
+
+- Every 9th sample was given no label, and one phylum (or class, order, family, genus) was set to zero in
+  every labelled sample. The unlabelled samples still contain it, so preprocessing keeps it, but it is
+  absent from every sample miMic tests. We built 618 such cases (each taxon at each level from phylum to
+  species, for the unlabelled-samples situation and for a pair of groups of a three-group split). In 14
+  of them the feature carried noise: 2 to 19 distinct values, largest minus smallest between 4e-16 and
+  4.7e-14 on values of magnitude 0.3 to 5.3 (at most 2.6e-15 of the feature's largest absolute value).
+  None at species level, where a group is mostly a single column.
+- The rows that went in were identical in all 14 (one distinct row). With `taxnomy_group="mean"` the same
+  groups come out exact (one distinct value).
+- The noise comes from `PCA.fit_transform` in `SubPCAByTaxonomy.fit`. In a stand-alone test with
+  scikit-learn's PCA on identical rows, the `full` and `randomized` solvers returned differing rows, while
+  `covariance_eigh` (chosen when there are many more samples than columns, and for a single column)
+  returned identical ones.
+- The pattern depends on the number of threads: for the Firmicutes case below, 19 distinct values with 1
+  thread and 18 with 16. The size of the noise did not change.
+
+**What it does in miMic.** For the 14 cases we ran miMic (tree test and leaf test, Mann-Whitney) on the
+processed table as it is, and on the same table without the noisy feature, 20 runs in all (the cases for a
+pair of groups were run with the example's real labels and with random labels). In 6 of the 20 the group
+that is absent from every tested sample was **among the taxa found**, with p-values of the order of 0.001
+to 0.03; without the feature it is not found. In one run the a-priori test changed from not significant to
+significant when the feature was removed (the tree test then found 6 taxa instead of 0). In 7 runs the taxa
+found were the same, and the p-values of the taxa kept changed by 2% to 14%, because the images and the
+number of tests differ. In the 6 runs with random labels nothing was found either way (or miMic stopped with
+the same message in both).
+
+**Reproduce it** with only the authors' packages (MIPMLP, mimic-da) and their example data. In a Python 3.13
+environment (`pip install mimic-da==1.0.1 "pandas<3" legacy-cgi six`), run the attached script on the
+`example_data` folder of the miMic repository:
+`python near_constant_repro.py <miMic repository>/example_data <new output folder>`.
+It sets the phylum Firmicutes to zero in every labelled sample, preprocesses at phylum level, prints the
+distinct values of the feature, and runs `apply_mimic` (`eval="man"`, `threshold_p=0.05`, `save=True`) with
+and without it. On our machine: 18 or 19 distinct values (16 or 1 thread), a spread of 4.7e-14; miMic's tree
+test finds 11 taxa with the feature, including Firmicutes, and 10 without it.
+
+**Suggested fix (for the authors to decide).** Either in MIPMLP: compute a group's components in a way that
+gives identical rows identical values (we did not test which, for example `transform` instead of
+`fit_transform`), or pass the group on unchanged when it is constant in the fitted samples; or in miMic: skip
+a taxon whose values differ by no more than rounding error before testing, as suggested in finding 1 for an
+exactly constant taxon.
+
+**What the platform does.** It leaves both packages unchanged and, before calling miMic, also removes a taxon
+whose spread over the tested samples is at most 1e-11 times its largest absolute value over all samples
+(`drop_constant_features` and `CONSTANT_TOLERANCE` in `src/microplatform/engines/mimic.py`). The noise
+measured here is at most about 3e-15 of that value, and the smallest realistic real difference (one read out
+of ten million, after the log) is about 6e-9. The removed names are recorded with the results.
+`tests/test_mimic_constant.py` checks that the platform's result then equals the result without the column,
+exactly. In the example data and the six states we built from it (every level from phylum to species; all samples
+and each pair of groups), every feature that is not exactly constant varies by at least 1e-2 in absolute
+value, so the tolerance changes nothing there.
