@@ -123,13 +123,13 @@ and its rank-based tests (`mannwhitneyu`, `spearmanr`) rank the rounding noise a
     case with this solver was exact.
   - `covariance_eigh` (groups of 6 to 22 columns): 5 of the 606 cases had noise, and each had exactly one
     sample that differed, by 4.4e-16 or 8.9e-16. It was the same sample in all five: `a498`, the last row of the
-    table. We did not find the reason, and could not reproduce it with random numbers in a stand-alone PCA. The
-    difference is in the last row of the matrix, whichever sample that is, probably because the matrix product
-    treats the last row separately (257 = 256 + 1). We checked this on the exact matrix passed to the PCA in
-    four of the five cases, passed as MIPMLP does (a DataFrame, after its first fit): the same PCA alone gave
-    the same values as the run; with the sample moved to the first row, with the row order reversed, or with any
-    one sample removed (four tried, including `a498`; 256 rows), the labelled samples got identical values. The
-    "last row" explanation itself was not tested.
+    table. We did not find the reason, and could not reproduce it with random numbers in a stand-alone PCA. In
+    four of the five cases we ran the same PCA alone on the exact matrix MIPMLP passes (a DataFrame, after its
+    first fit) and got the same values as the run; with the same values passed as a plain NumPy array, the
+    difference did not appear. It also disappeared when a498 was moved to the first row (all other rows shifted
+    down by one), when the row order was reversed, and when any one sample was removed (four tried, including
+    a498; 256 rows). So it depends on the order and the number of rows and on how the matrix is passed, not on
+    the values.
   - No PCA ran for 3 of the cases.
   - At species level every group in these cases is a single column (`covariance_eigh`), and none of the 164
     cases there had noise. Whether noise appears therefore depends on the size of the group against the number
@@ -172,13 +172,12 @@ the same message in both).
 
 **Reproduce it** with only the authors' packages (MIPMLP, mimic-da) and their example data. In a Python 3.13
 environment (`pip install MIPMLP==1.2.19 scikit-learn==1.9.1 mimic-da==1.0.1 "pandas<3" legacy-cgi six`), run
-the attached script on the
-`example_data` folder of the miMic repository:
-`python near_constant_repro.py <miMic repository>/example_data <new output folder>`.
-It sets the phylum Firmicutes to zero in every labelled sample, preprocesses at phylum level, prints the
-distinct values of the feature, and runs `apply_mimic` (`eval="man"`, `threshold_p=0.05`, `save=True`) with
-and without it. On our machine: 18 or 19 distinct values (16 or 1 thread), a spread of 4.7e-14; miMic's tree
-test finds 11 taxa with the feature, including Firmicutes, and 10 without it.
+the attached script on the `example_data` folder of the miMic repository:
+`python near_constant_repro.py <miMic repository>/example_data <new output folder>`. It sets the phylum Firmicutes to zero in every labelled
+sample, preprocesses at phylum level, prints the distinct values of the feature, and runs `apply_mimic`
+(`eval="man"`, `threshold_p=0.05`, `save=True`) with and without it. On our machine: 18 or 19 distinct values
+(16 or 1 thread), a spread of 4.7e-14; miMic's tree test finds 11 taxa with the feature, including Firmicutes,
+and 10 without it.
 
 **Suggested fix (for the authors to decide).** In miMic: before testing, skip a taxon whose values over the
 tested samples differ by no more than rounding error relative to its size, in the same place as the suggestion
@@ -191,12 +190,10 @@ whose spread over the tested samples is at most 1e-11 times its largest absolute
 (`drop_constant_features` and `CONSTANT_TOLERANCE` in `src/microplatform/engines/mimic.py`). The noise
 measured here is at most about 3e-15 of that value, and the smallest realistic real difference (one read out
 of ten million, after the log) is about 6e-9 of the same value (about 4e-8 in absolute terms). The removed
-names are recorded with the results.
-`tests/test_mimic_constant.py` checks that the platform's result then equals the result without the column,
-exactly. On the example data, in seven states built from it (the authors' own labels; three random groups A,
-B, C,
-for all samples and for each pair; the same with six common taxa multiplied by 10 in group A; with four taxa
-set to zero outside group C; with both changes; every 9th sample unlabelled with *Ruminococcus bromii* zero
-in the labelled samples; the same with the phylum Verrucomicrobia), at every taxonomy level from phylum to
-species, every feature that is not exactly constant varies by at least 1e-2 in absolute value over the tested
-samples, so the tolerance changes nothing there.
+names are recorded with the results. `tests/test_mimic_constant.py` checks that the platform's result then
+equals the result without the column, exactly. On the example data, in seven states built from it (the
+authors' own labels; three random groups A, B, C, for all samples and for each pair; the same with six common
+taxa multiplied by 10 in group A; with four taxa set to zero outside group C; with both changes; every 9th
+sample unlabelled with *Ruminococcus bromii* zero in the labelled samples; the same with the phylum
+Verrucomicrobia), at every taxonomy level from phylum to species, every feature that is not exactly constant
+varies by at least 1e-2 in absolute value over the tested samples, so the tolerance changes nothing there.
