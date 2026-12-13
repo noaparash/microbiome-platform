@@ -33,8 +33,9 @@ EXAMPLE = Path(__file__).parent / "data" / "mimic_example"
 GROUPS = ("A", "B", "C")
 SEED = 0
 
-# Common named species (present in >= 75% of samples, each its own lineage, so MIPMLP keeps them
-# as separate features): multiplied in PLANTED_GROUP by PLANTED_FACTOR.
+# Common named species (each its own lineage, so MIPMLP keeps them as separate features; present
+# in 68-96% of samples): multiplied in PLANTED_GROUP by PLANTED_FACTOR. A zero stays zero, so the
+# change is weaker for the two that are absent more often (tests/test_mimic_groups.py).
 PLANTED_GROUP = "A"
 PLANTED_FACTOR = 10
 PLANTED_TAXA = (
