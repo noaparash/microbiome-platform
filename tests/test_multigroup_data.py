@@ -73,6 +73,14 @@ def test_planted_and_constant_taxa_do_not_overlap():
     assert md.PLANTED_GROUP != md.ONLY_GROUP
 
 
+def test_split_real_splits_the_authors_ones_in_two(example):
+    _, _, tag = example
+    split = md.split_real(tag)
+    assert split.value_counts().to_dict() == {"A": 120, "B": 68, "C": 69}
+    assert ((split == "A") == (tag == 0)).all()
+    pd.testing.assert_series_equal(split, md.split_real(tag))  # same seed, same split
+
+
 def test_relabelling_keeps_the_same_partition(groups):
     renamed = md.relabel(groups, {"A": 3, "B": 1, "C": 2})
     assert set(renamed) == {1, 2, 3}

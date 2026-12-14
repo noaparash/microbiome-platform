@@ -14,6 +14,8 @@ stored and every case can be rebuilt exactly:
 - ``only_in_group``: chosen taxa set to zero outside one group, so they are constant inside the
   pair of the two other groups. For the constant-taxa rule (the user's finding: a constant taxon
   makes ``mannwhitneyu`` return NaN, and one NaN in miMic's leaf FDR erases every leaf).
+- ``split_real``: three groups from the authors' own labels (their 1 split in two), for miMic's
+  tree test on a chosen comparison: it passes on A-B, and finds nothing on B-C.
 - ``relabel``: the same groups under other names, for the renaming check.
 
 ``to_upload`` writes any of them as the files a user would upload (the authors' layout).
@@ -107,6 +109,17 @@ def only_in_group(counts: pd.DataFrame, groups: pd.Series, group: str = ONLY_GRO
     out = counts.copy()
     rows = groups.index[groups != group]
     out.loc[rows, columns_for(counts, species)] = 0
+    return out
+
+
+def split_real(tag: pd.Series, seed: int = SEED) -> pd.Series:
+    """Three groups from the authors' real labels: A = their 0, and their 1 split at random into
+    two halves, B and C. So A-B and A-C carry a real difference and B-C has none, and "B + C" against
+    "A" is exactly the authors' own comparison."""
+    ones = tag.index[tag == 1].to_numpy().copy()
+    np.random.default_rng(seed).shuffle(ones)
+    out = pd.Series(np.where(tag == 0, "A", "B"), index=tag.index, name=LABEL_COLUMN, dtype=object)
+    out.loc[ones[len(ones) // 2:]] = "C"
     return out
 
 

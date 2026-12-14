@@ -220,7 +220,8 @@ def wide_table(overview: GroupOverview) -> pd.DataFrame:
     return table.reset_index()
 
 
-def _group_name(value) -> str:
+def group_name(value) -> str:
+    """A group as it is named everywhere here: a number read from a file (3 or 3.0) is "3"."""
     if isinstance(value, (float, np.floating)) and float(value).is_integer():
         return str(int(value))
     return str(value)
@@ -233,6 +234,16 @@ def _group_order(name: str):
         return (1, 0.0, name)
 
 
+def compared_groups(labels: pd.Series) -> list[str]:
+    """The groups that are compared (at least ``MIN_PER_GROUP`` samples), in their order.
+
+    ``labels``: one group name per labelled sample. Every pair of these groups is one pair of the
+    overview.
+    """
+    sizes = labels.value_counts()
+    return sorted(sizes.index[sizes >= MIN_PER_GROUP], key=_group_order)
+
+
 def group_overview(features: pd.DataFrame, labels: pd.Series, alpha: float = ALPHA) -> GroupOverview:
     """The overview of every pair of groups.
 
@@ -240,13 +251,13 @@ def group_overview(features: pd.DataFrame, labels: pd.Series, alpha: float = ALP
     one group per sample (``Dataset.labels``). Samples without a label and groups with fewer than
     ``MIN_PER_GROUP`` samples are not tested.
     """
-    labels = labels.dropna().map(_group_name)
+    labels = labels.dropna().map(group_name)
     labels = labels[labels.index.isin(features.index)]
     sizes = labels.value_counts()
     notes = []
     for name in sorted(sizes.index[sizes < MIN_PER_GROUP], key=_group_order):
         notes.append(f"Group '{name}' has fewer than {MIN_PER_GROUP} samples, so it was not compared.")
-    names = sorted(sizes.index[sizes >= MIN_PER_GROUP], key=_group_order)
+    names = compared_groups(labels)
     if len(names) < 2:
         raise UserFacingError(f"Comparing groups needs at least two groups of {MIN_PER_GROUP} samples or more.",
                               "Check the labels file.")
