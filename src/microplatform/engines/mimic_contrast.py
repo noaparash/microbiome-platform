@@ -132,3 +132,39 @@ def run_contrast(data: Dataset, contrast: Contrast, threshold: Threshold, work_d
         "threshold_reason": threshold.reason,
     })
     return result
+
+
+def parse_planned(value, declared_at: str) -> list[dict]:
+    """The planned comparison of a run's choices, in one shape: ``[{"side_a": [...], "side_b": [...],
+    "declared_at": time}]`` (empty when there is none).
+
+    ``value`` is one comparison or a list of them; a comparison is ``{"side_a": ..., "side_b": ...}`` where
+    a side is a group name or a list of names. Names are never split on any character, so a name with a
+    comma or a bar is safe. At most one comparison can be planned. ``declared_at`` stamps a comparison
+    that has no time yet; one that has it keeps it, so reading the choices again does not move it.
+    """
+    if value in (None, "", [], ()):
+        return []
+    items = [value] if isinstance(value, dict) else value
+    if not isinstance(items, (list, tuple)) or not all(isinstance(i, dict) for i in items):
+        raise UserFacingError("A planned comparison must be given as two sides, each a group name or a list of group names.",
+                              'For example {"side_a": ["B", "C"], "side_b": ["A"]}.')
+    if len(items) > 1:
+        raise UserFacingError(
+            f"{len(items)} planned comparisons were given, but only one can be planned before the overview.",
+            "Keep the one you decided on beforehand. You can pick more pairs after you see the overview.")
+    item = items[0]
+    sides = []
+    for key in ("side_a", "side_b"):
+        side = item.get(key)
+        names = [side] if isinstance(side, (str, int)) and not isinstance(side, bool) else side
+        if not isinstance(names, (list, tuple)) or not all(isinstance(n, (str, int)) for n in names):
+            raise UserFacingError(f"The planned comparison's {key.replace('_', ' ')} is not a list of group names.",
+                                  "Give each side as one group name or a list of group names.")
+        sides.append([str(n) for n in names])
+    return [{"side_a": sides[0], "side_b": sides[1], "declared_at": item.get("declared_at") or declared_at}]
+
+
+def planned_contrast(planned: list[dict]) -> Contrast | None:
+    """The ``Contrast`` of ``parse_planned``'s result, or None."""
+    return Contrast(tuple(planned[0]["side_a"]), tuple(planned[0]["side_b"])) if planned else None

@@ -51,6 +51,7 @@ from microplatform.core.profiler import (
     read_table,
 )
 from microplatform.engines import ENGINES
+from microplatform.engines.base import progress_to
 from microplatform.examples import EXAMPLE_COUNTS, EXAMPLE_TAGS
 from microplatform.reports import composition, figures, overview
 from microplatform.reports.bundle import build_bundle
@@ -500,6 +501,7 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
     """
     engine = check_goal(run, goal_id)
     choices = engine.resolve(choices)
+    check_choices(run, engine, choices)
 
     as_is = preprocessing_mode(run.meta(), profile_counts(run.counts())) == "as_is"
     settings = engine.settings_for(choices)
@@ -520,14 +522,15 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
                                                    dataset=_dataset_name(run)), run.figures_dir)
         # Absolute: the engines change into this folder, so a relative one (mp.analyze(out_dir="runs"))
         # would point somewhere else once inside it.
-        found = engine.run(dataset, (run.path / "work" / engine.name.lower()).resolve(), choices)
+        with progress_to(lambda text: run.update_meta(progress=text)):
+            found = engine.run(dataset, (run.path / "work" / engine.name.lower()).resolve(), choices)
         if engine.uses_tree_images and not as_is and level in COARSE_LEVELS:
             found.notes.append(COARSE_NOTE.format(level=level_name(level)))
         _save_engine_result(run, engine, found, choices)
     except UserFacingError as exc:
-        run.set_status("failed", error={"message": exc.message, "fix": exc.fix})
+        run.set_status("failed", error={"message": exc.message, "fix": exc.fix}, progress=None)
         raise
-    run.set_status("done")
+    run.set_status("done", progress=None)
 
 
 # --- Look at one taxon ----------------------------------------------------------------------
@@ -642,6 +645,16 @@ def _dataset_name(run: runs.Run) -> str | None:
     return Path(name).stem if name else None
 
 
+def check_choices(run: runs.Run, engine, choices: dict) -> None:
+    """Refuse choices the run's labels cannot satisfy (for example an unknown group in a planned comparison),
+    so it happens when the analysis is queued, before anything runs."""
+    if not choices.get("planned"):
+        return
+    view = describe(run)
+    labels = view.labels.values if view.labels is not None and view.labels.ok else None
+    engine.check_choices(labels, view.labels.kind if view.labels is not None else None, choices)
+
+
 def check_goal(run: runs.Run, goal_id: str):
     """The engine for ``goal_id``, or ``InputError`` (with the reason) if it cannot run on this run's data."""
     goal = get_goal(goal_id)
@@ -660,10 +673,13 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
         run.save_table(name, table)
     figures.export(found.figures, run.figures_dir)
     figures.export_rendered(found.rendered, run.figures_dir)  # the tool's own figure leads the findings
+    for round_ in found.rounds:  # each comparison in its own folder: rounds/<n>/
+        _save_round(run, engine, round_, choices)
     run.save_engine_record({
         "tool": engine.name,
         "goal": engine.goal,
         "choices": choices,
+        **({"rounds": [r.info for r in found.rounds]} if found.rounds else {}),  # absent for every other run
         "summary": found.summary,
         "notes": found.notes,
         "record": found.record,
@@ -671,6 +687,24 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
         "highlight": list(found.highlight) if found.highlight else None,
         "figure_note": found.figure_note,
     })
+
+
+def _save_round(run: runs.Run, engine, round_, choices: dict) -> None:
+    """One comparison's own tables, figures and record, in ``rounds/<n>/`` (laid out like the run's own)."""
+    folder = run.rounds_dir / str(round_.number)
+    result = round_.result
+    for name, table in result.tables.items():
+        (folder / "tables").mkdir(parents=True, exist_ok=True)
+        table.to_csv(folder / "tables" / f"{name}.csv", index=False)
+    figures.export(result.figures, folder / "figures")
+    figures.export_rendered(result.rendered, folder / "figures")
+    (folder / "engine.json").write_text(json.dumps({
+        "tool": engine.name, "goal": engine.goal, "round": round_.info, "choices": choices,
+        "summary": result.summary, "notes": result.notes, "record": result.record,
+        "tables": list(result.tables),
+        "highlight": list(result.highlight) if result.highlight else None,
+        "figure_note": result.figure_note,
+    }, indent=2, default=str), encoding="utf-8")
 
 
 def _profile_labels(run: runs.Run, sample_ids: list[str], issues: list[Issue]) -> LabelProfile | None:

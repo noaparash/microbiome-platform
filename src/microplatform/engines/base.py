@@ -15,10 +15,12 @@ decides where or how results are saved.
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import ClassVar
+from typing import Callable, ClassVar
 
 import pandas as pd
 
@@ -26,6 +28,36 @@ from microplatform.core.contract import Dataset, InputKind
 from microplatform.core.inputs import InputError
 from microplatform.core.preprocessing import CANONICAL, PreprocessSettings
 from microplatform.reports.figures import Figure, RenderedFigure
+
+
+# A running engine says how far it is ("Overview: pair 3 of 28"); the workflow decides where that goes.
+_progress: contextvars.ContextVar[Callable[[str], None] | None] = contextvars.ContextVar("progress", default=None)
+
+
+def report_progress(text: str) -> None:
+    """Tell whoever is waiting how far the engine is (nothing happens when nobody listens)."""
+    report = _progress.get()
+    if report is not None:
+        report(text)
+
+
+@contextlib.contextmanager
+def progress_to(report: Callable[[str], None] | None):
+    """Send the engine's ``report_progress`` calls to ``report`` while the block runs."""
+    token = _progress.set(report)
+    try:
+        yield
+    finally:
+        _progress.reset(token)
+
+
+@dataclass
+class Round:
+    """One comparison run on its own and stored in its own folder (``rounds/<number>/``)."""
+
+    number: int
+    info: dict  # when, why, which threshold: the comparison's own record
+    result: "EngineResult"
 
 
 @dataclass
@@ -43,6 +75,8 @@ class EngineResult:
     # One line shown where figures would be, when the tool cannot draw some of them (e.g. miMic's own
     # plots below species level).
     figure_note: str | None = None
+    # Separate runs inside this one (miMic's comparisons of chosen groups), each stored in its own folder.
+    rounds: list[Round] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -84,6 +118,10 @@ class Engine(ABC):
                                  f"Choose one of: {', '.join(option.values)}.")
             resolved[option.name] = value
         return resolved
+
+    def check_choices(self, labels, label_kind: str | None, choices: dict) -> None:
+        """Refuse choices the data cannot satisfy, before anything runs. ``labels`` are the run's labels
+        aligned to its samples (None without labels). Engines whose choices depend on the data override this."""
 
     def settings_for(self, choices: dict[str, str]) -> PreprocessSettings:
         """The preprocessing for these (resolved) choices. Engines with options override this."""

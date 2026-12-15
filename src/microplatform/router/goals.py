@@ -60,9 +60,7 @@ GOALS: tuple[Goal, ...] = (
          "Which bacteria differ between my groups?",
          "Which taxa are linked to the label, tested along the taxonomy tree.",
          "miMic", "available", COUNTS_AND_LABELS,
-         label_kinds=frozenset({"binary", "continuous"}),
-         unsupported_note="the published miMic code fails on three or more groups; "
-                          "combine them into two, or use a continuous label"),
+         label_kinds=frozenset({"binary", "categorical", "continuous"})),
     Goal("predict", "Predict the outcome from the microbiome",
          "Can the microbiome predict my outcome?",
          "A neural network on tree-ordered images of each sample.",

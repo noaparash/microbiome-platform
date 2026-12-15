@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import warnings
+from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
@@ -44,7 +45,7 @@ import pandas as pd
 from microplatform.core.contract import RANK_SEPARATOR, Dataset
 from microplatform.core.preprocessing import SPECIES
 from microplatform.core.errors import UserFacingError
-from microplatform.engines.base import Engine, EngineResult
+from microplatform.engines.base import Engine, EngineResult, Round, report_progress
 from microplatform.engines.labels import native_tag
 from microplatform.reports.figures import ACCENT, CONTRAST, Figure, RenderedFigure
 
@@ -164,17 +165,92 @@ class MimicEngine(Engine):
     goal = "differ"
     requires = frozenset({"counts", "labels"})
 
+    def resolve(self, choices):
+        """The usual choices, plus the planned comparison (``mimic_contrast.parse_planned``), which only
+        appears when one was given: a run without it keeps exactly the choices it always had."""
+        from microplatform.engines.mimic_contrast import parse_planned
+        choices = dict(choices or {})
+        planned = parse_planned(choices.pop("planned", None), datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        resolved = super().resolve(choices)
+        if planned:
+            resolved["planned"] = planned
+        return resolved
+
+    def check_choices(self, labels, label_kind, choices):
+        """Refuse a planned comparison the labels cannot give, before anything runs."""
+        planned = (choices or {}).get("planned")
+        if not planned:
+            return
+        from microplatform.engines.mimic_contrast import contrast_threshold, planned_contrast
+        if label_kind != "categorical" or labels is None:
+            raise UserFacingError("A planned comparison is for labels with three or more groups.",
+                                  "Remove the planned comparison, or use a labels file with three or more groups.")
+        contrast_threshold([planned_contrast(planned)], labels, planned=True)  # the same refusals as running it
+
     def run(self, data: Dataset, work_dir: Path, choices: dict[str, str] | None = None) -> EngineResult:
         if data.labels is None:
             raise UserFacingError("miMic needs a labels file.", "Add a labels file in the Plan step.")
+        if data.label_kind == "categorical":
+            return self._run_groups(data, work_dir, choices or {})
         if data.label_kind not in EVALS:
             raise UserFacingError(
-                "miMic can compare two groups or test a continuous label, but not three or more groups yet.",
-                "Combine your groups into two (for example, each group against the rest), "
-                "or use a continuous label.",
+                "miMic can compare two groups or test a continuous label, but not this kind of label.",
+                "Use two groups, three or more groups, or a continuous label.",
             )
         tag, coding = native_tag(data.labels, data.label_kind)
         return run_mimic(data.features, tag, coding, data.label_kind, data.settings.taxonomy_level, work_dir)
+
+    def _run_groups(self, data: Dataset, work_dir: Path, choices: dict) -> EngineResult:
+        """Three or more groups: the overview of every pair, then the planned comparison if there is one.
+
+        The overview is miMic's leaf test and a plain test per level for every pair (``mimic_groups``);
+        the planned comparison is miMic itself on that comparison, stored as round 0.
+        """
+        from microplatform.engines.mimic_contrast import contrast_threshold, planned_contrast, run_contrast
+        from microplatform.engines.mimic_groups import BASIS_LEAVES, LEAVES, group_overview
+
+        report_progress("Overview of every pair of groups")
+        overview_started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        overview = group_overview(
+            data.features, data.labels,
+            progress=lambda done, total: report_progress(f"Overview: pair {done} of {total}"))
+        tables = {"overview_nodes": overview.nodes, "overview_pairs": overview.pairs,
+                  "overview_counts": overview.counts}
+        leaves = overview.counts[overview.counts["level"] == LEAVES]
+        summary = [f"Compared {len(overview.groups)} groups ({', '.join(f'{g}: {n}' for g, n in overview.groups.items())}) "
+                   f"in every pair, at p < {overview.alpha:g} after the false-discovery correction inside each pair and level."]
+        for row in leaves.itertuples():
+            summary.append(f"{row.group_a} vs {row.group_b}: {row.significant} of {row.tested} leaf taxa differ "
+                           f"({row.higher_in_a} higher in {row.group_a}, {row.higher_in_b} higher in {row.group_b}).")
+        summary += list(overview.notes)
+
+        planned = choices.get("planned") or []
+        contrast = planned_contrast(planned)
+        rounds = []
+        if contrast:
+            threshold = contrast_threshold([contrast], data.labels, planned=True)
+            report_progress(f"miMic on the planned comparison: {contrast.name_a} vs {contrast.name_b}")
+            result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0")
+            info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"],
+                    "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "side_a": list(contrast.side_a), "side_b": list(contrast.side_b),
+                    "threshold": threshold.value, "threshold_reason": threshold.reason}
+            rounds.append(Round(0, info, result))
+            summary.append(f"The comparison you planned, {contrast.name_a} vs {contrast.name_b}, was run with miMic "
+                           f"(round 0): {len(result.tables['significant_taxa'])} taxa by miMic's tree test.")
+        else:
+            summary.append("No comparison was planned, so miMic's tree test was not run. Choose pairs from the overview to run it.")
+        return EngineResult(
+            summary=summary,
+            notes=[f"Leaf level ({BASIS_LEAVES}) matches miMic's own leaf test. The other levels are a plain test "
+                   "per level, not miMic's tree test."],
+            tables=tables, rounds=rounds,
+            record={"tool": "miMic", "package": "mimic-da", "version": version("mimic-da"),
+                    "extension": "platform", "mode": "overview of groups", "overview_started_at": overview_started,
+                    "groups": overview.groups, "alpha": overview.alpha,
+                    "constant_tolerance": CONSTANT_TOLERANCE,
+                    "constant_taxa_removed": {f"{a} vs {b}": names for (a, b), names in overview.dropped.items()},
+                    "planned": planned, "rounds": [r.info for r in rounds]})
 
 
 def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str], kind: str, taxonomy_level: int,

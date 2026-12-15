@@ -143,7 +143,14 @@ def run_goal(run_id: str):
     run = _get_run(run_id)
     goal = request.form.get("goal", "")
     # Advanced settings arrive as "<goal>:<option>" fields; the package validates them.
-    choices = {key.split(":", 1)[1]: value for key, value in request.form.items() if key.startswith(f"{goal}:")}
+    choices = {key.split(":", 1)[1]: value for key, value in request.form.items()
+               if key.startswith(f"{goal}:") and not key.startswith(f"{goal}:planned_")}
+    # A planned comparison: each side is a list of group fields (one field per group, so no character in a
+    # group name can break the format). The package refuses more than one comparison and unknown groups.
+    sides = {side: [v for v in request.form.getlist(f"{goal}:planned_{side}") if v]
+             for side in ("a", "b")}
+    if sides["a"] or sides["b"]:
+        choices["planned"] = [{"side_a": sides["a"], "side_b": sides["b"]}]
     try:
         if request.form.get("taxonomy_level"):  # the run's level, for every tool (absent for a table used as is)
             workflows.set_taxonomy_level(run, request.form["taxonomy_level"])

@@ -27,6 +27,14 @@ All notable changes to `microplatform`. The format follows
   without that column. Runs on the authors' example are unchanged.
 
 ### Added
+- miMic with three or more groups. A label with three or more groups now runs: the results hold an overview of
+  every pair of groups (a Mann-Whitney test per pair and a Kruskal-Wallis test over all groups, at every
+  taxonomic level, with the false-discovery correction inside each pair and level; at the leaf level the
+  result equals miMic's own leaf test on that pair, at the other levels it is a plain per-level test, labelled
+  "per-level test"). One comparison can be planned before the run (`options={"planned": [{"side_a": [...],
+  "side_b": [...]}]}`; a side is one group or several): miMic runs on it at p < 0.05 and its results are stored
+  in `rounds/0/`. A planned comparison is checked when the analysis is queued. While a run is going, the page
+  says how far it is. Two-group and continuous-label runs are unchanged.
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
   site's fonts embedded, no network) with every figure, its caption and method details exactly as the
   site shows them, in reading order (findings, 1 result, 2 data quality, 3 descriptive overview), badges for

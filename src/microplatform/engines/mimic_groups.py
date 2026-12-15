@@ -15,7 +15,7 @@ function, ``pair_image``, builds the image of a pair.
 
 The "leaves" level repeats miMic's leaf test (same values, same test, same FDR family, and the same
 removal of a significant leaf that has a significant leaf under it), so its numbers match miMic run
-on that pair. The other levels are a preview: a plain test per level, not miMic's tree test.
+on that pair. The other levels are a per-level test: a plain test per level, not miMic's tree test.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ LEAVES = "leaves"
 _ROWS = {2: "phylum", 3: "class", 4: "order", 5: "family", 6: "genus", 7: "species"}
 LEVELS = (*_ROWS.values(), LEAVES)
 BASIS_LEAVES = "miMic leaf test"
-BASIS_PREVIEW = "preview"
+BASIS_PREVIEW = "per-level test"
 ALPHA = 0.05
 MIN_PER_GROUP = 3
 
@@ -244,12 +244,13 @@ def compared_groups(labels: pd.Series) -> list[str]:
     return sorted(sizes.index[sizes >= MIN_PER_GROUP], key=_group_order)
 
 
-def group_overview(features: pd.DataFrame, labels: pd.Series, alpha: float = ALPHA) -> GroupOverview:
+def group_overview(features: pd.DataFrame, labels: pd.Series, alpha: float = ALPHA,
+                   progress=None) -> GroupOverview:
     """The overview of every pair of groups.
 
     ``features`` is the preprocessed table (samples x features, ``Dataset.features``); ``labels`` is
     one group per sample (``Dataset.labels``). Samples without a label and groups with fewer than
-    ``MIN_PER_GROUP`` samples are not tested.
+    ``MIN_PER_GROUP`` samples are not tested. ``progress(done, total)`` is called after each pair.
     """
     labels = labels.dropna().map(group_name)
     labels = labels[labels.index.isin(features.index)]
@@ -271,7 +272,10 @@ def group_overview(features: pd.DataFrame, labels: pd.Series, alpha: float = ALP
     nodes = kruskal_by_level(_image(all_groups, constant), labels)
 
     parts, dropped = [], {}
-    for a, b in combinations(names, 2):
+    all_pairs = list(combinations(names, 2))
+    for done, (a, b) in enumerate(all_pairs, 1):
+        if progress:
+            progress(done, len(all_pairs))
         image = pair_image(features, labels, a, b)
         dropped[a, b] = image.dropped
         if not image.leaves:

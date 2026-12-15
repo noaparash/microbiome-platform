@@ -59,7 +59,9 @@ def submit(
     if run.status in ("queued", "running"):
         raise InputError("This analysis is already running.",
                          "Wait for it to finish; its page updates by itself.")
-    choices = workflows.check_goal(run, goal_id).resolve(choices)
+    engine = workflows.check_goal(run, goal_id)
+    choices = engine.resolve(choices)
+    workflows.check_choices(run, engine, choices)
     email = (email or "").strip() or None
     if email and not email_enabled:
         raise InputError("Email notifications are not switched on on this server.",
@@ -69,7 +71,7 @@ def submit(
                          "Check the address, or leave it empty and bookmark this page.")
     run.clear_results()
     run.set_status("queued", goal=goal_id, error=None, queued=_now_iso(),
-                   notify=email, results_url=results_url, choices=choices)
+                   notify=email, results_url=results_url, choices=choices, progress=None)
 
 
 def queued(root: Path) -> list[runs.Run]:

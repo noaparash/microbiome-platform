@@ -250,7 +250,7 @@
         <span role="status">{{ "Running" if view.status == "running" else "Waiting to start" }}…</span></h2>
       <p class="muted" data-elapsed>{% set goal = view.goals | selectattr("goal.id", "equalto", meta.goal) | first %}
         {{ goal.goal.title if goal else meta.goal }}{% if view.elapsed_seconds is not none %} ·
-        {{ view.elapsed_seconds // 60 }} min {{ view.elapsed_seconds % 60 }} s so far{% endif %}</p>
+        {{ view.elapsed_seconds // 60 }} min {{ view.elapsed_seconds % 60 }} s so far{% endif %}{% if meta.progress and view.status == "running" %} · {{ meta.progress }}{% endif %}</p>
     </div>
   </div>
   <p><strong>You can close this page.</strong> The analysis runs on the server; this page updates by itself.

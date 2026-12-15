@@ -49,13 +49,15 @@ def test_display_names(taxon, name):
     assert display_name(taxon) == name
 
 
-def test_categorical_labels_are_refused_with_a_reason(tmp_path):
+def test_groups_too_small_to_compare_are_refused_with_a_reason(tmp_path):
+    # Changed on purpose (miMic with three or more groups): categorical labels are compared pair by pair now,
+    # so what is refused is groups with too few samples, not the number of groups.
     features = pd.DataFrame({"x": [0.1, 0.2, 0.3]}, index=pd.Index(["a", "b", "c"], name="ID"))
     labels = pd.Series([0, 1, 2], index=features.index, name=LABEL_COLUMN)
     data = Dataset(features, CANONICAL, features, labels, "categorical")
-    with pytest.raises(UserFacingError, match="three or more groups") as info:
+    with pytest.raises(UserFacingError, match="at least two groups of 3 samples") as info:
         MimicEngine().run(data, tmp_path)
-    assert "Combine your groups into two" in info.value.fix
+    assert "Check the labels file" in info.value.fix
 
 
 # --- end to end on the example --------------------------------------------------------
