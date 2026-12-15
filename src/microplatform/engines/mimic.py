@@ -170,7 +170,7 @@ class MimicEngine(Engine):
         appears when one was given: a run without it keeps exactly the choices it always had."""
         from microplatform.engines.mimic_contrast import parse_planned
         choices = dict(choices or {})
-        planned = parse_planned(choices.pop("planned", None), datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        planned = parse_planned(choices.pop("planned", None), datetime.now(timezone.utc).isoformat(timespec="microseconds"))
         resolved = super().resolve(choices)
         if planned:
             resolved["planned"] = planned
@@ -210,7 +210,7 @@ class MimicEngine(Engine):
         from microplatform.engines.mimic_groups import BASIS_LEAVES, LEAVES, group_overview
 
         report_progress("Overview of every pair of groups")
-        overview_started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+        overview_started = datetime.now(timezone.utc).isoformat(timespec="microseconds")
         overview = group_overview(
             data.features, data.labels,
             progress=lambda done, total: report_progress(f"Overview: pair {done} of {total}"))
@@ -232,7 +232,7 @@ class MimicEngine(Engine):
             report_progress(f"miMic on the planned comparison: {contrast.name_a} vs {contrast.name_b}")
             result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0")
             info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"],
-                    "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                    "finished_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                     "side_a": list(contrast.side_a), "side_b": list(contrast.side_b),
                     "threshold": threshold.value, "threshold_reason": threshold.reason}
             rounds.append(Round(0, info, result))
