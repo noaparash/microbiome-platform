@@ -33,7 +33,7 @@ import traceback
 from datetime import datetime, timezone
 from pathlib import Path
 
-from microplatform import runs, workflows
+from microplatform import rounds, runs, workflows
 from microplatform.core.errors import UserFacingError
 from microplatform.core.inputs import InputError
 from microplatform.notify import EmailNotifier, finished_message, is_valid_email, mask_address
@@ -62,6 +62,9 @@ def submit(
     engine = workflows.check_goal(run, goal_id)
     choices = engine.resolve(choices)
     workflows.check_choices(run, engine, choices)
+    if rounds.active(run):
+        raise InputError("A comparison of this analysis is still running.",
+                         "Wait for it to finish before running the analysis again.")
     email = (email or "").strip() or None
     if email and not email_enabled:
         raise InputError("Email notifications are not switched on on this server.",
@@ -72,6 +75,85 @@ def submit(
     run.clear_results()
     run.set_status("queued", goal=goal_id, error=None, queued=_now_iso(),
                    notify=email, results_url=results_url, choices=choices, progress=None)
+
+
+def submit_round(run: runs.Run, chosen) -> int:
+    """Queue the pairs picked from the overview as a new round of ``run`` (``rounds.submit_round``); returns its number.
+    The check is the same as for ``workflows.run_goal(run, "differ", choices={"chosen": ...})``, and happens now."""
+    return rounds.submit_round(run, chosen)
+
+
+def queued_rounds(root: Path) -> list[tuple[runs.Run, int]]:
+    """Queued rounds of finished runs, oldest first."""
+    found = []
+    for folder in Path(root).iterdir() if Path(root).is_dir() else []:
+        run = runs.load(root, folder.name)
+        if run is None:
+            continue
+        for entry in rounds.rounds_of(run):
+            if entry.get("status") == "queued":
+                found.append((entry.get("submitted_at", ""), run, entry["round"]))
+    return [(run, number) for _, run, number in sorted(found, key=lambda f: f[0])]
+
+
+def _round_lock(run: runs.Run, number: int) -> Path:
+    return run.rounds_dir / str(number) / rounds.ROUND_LOCK
+
+
+def claim_round(run: runs.Run, number: int, worker: str) -> bool:
+    """Take ownership of a queued round. Exactly one worker can succeed."""
+    lock = _round_lock(run, number)
+    try:
+        fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except FileExistsError:
+        return False
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        json.dump({"worker": worker, "claimed": time.time(), "host": socket.gethostname(), "pid": os.getpid(),
+                   "started": _process_started(os.getpid())}, f)
+    info = rounds.read_round(run, number)
+    if not info or info.get("status") != "queued":  # it changed between listing and claiming
+        lock.unlink(missing_ok=True)
+        return False
+    return True
+
+
+def process_round(run: runs.Run, number: int, cache_dir: Path | None = None) -> None:
+    """Run a claimed round to the end (``rounds.execute_round``, which never raises); releases the lock."""
+    try:
+        rounds.execute_round(run, number, cache_dir)
+    finally:
+        _round_lock(run, number).unlink(missing_ok=True)
+
+
+def run_round_now(run: runs.Run, number: int, cache_dir: Path | None = None) -> None:
+    """Process a just-submitted round immediately, through the same claim (for tests and inline mode)."""
+    if claim_round(run, number, "inline"):
+        process_round(run, number, cache_dir)
+
+
+def recover_stale_rounds(root: Path) -> int:
+    """Mark rounds whose process has gone as interrupted (running, and no live owner on this machine)."""
+    count = 0
+    for folder in Path(root).iterdir() if Path(root).is_dir() else []:
+        run = runs.load(root, folder.name)
+        if run is None:
+            continue
+        for entry in rounds.rounds_of(run):
+            if entry.get("status") != "running":
+                continue
+            lock = _round_lock(run, entry["round"])
+            if lock.exists() and _lock_owner_alive(lock):
+                continue
+            if lock.exists() and not _lock_is_ours_to_judge(lock):
+                continue  # another machine's worker: cannot be checked here
+            lock.unlink(missing_ok=True)
+            info = rounds.read_round(run, entry["round"]) or dict(entry)
+            info.update(status="failed", progress=None, finished_at=_now_iso(), error={
+                "message": "This comparison was interrupted (the server stopped while it was running).",
+                "fix": "Please choose the pair again."})
+            rounds._save_info(run, info)
+            count += 1
+    return count
 
 
 def queued(root: Path) -> list[runs.Run]:
@@ -163,9 +245,14 @@ class Worker:
     def run_once(self) -> runs.Run | None:
         """Process the oldest queued run, if any. Returns it."""
         recover_stale(self.root)
+        recover_stale_rounds(self.root)
         for run in queued(self.root):
             if claim(run, self.name):
                 process(run, self.cache_dir, self.notifier)
+                return run
+        for run, number in queued_rounds(self.root):
+            if claim_round(run, number, self.name):
+                process_round(run, number, self.cache_dir)
                 return run
         return None
 
@@ -250,8 +337,20 @@ def _owner_alive(run: runs.Run) -> bool:
     cannot be checked (another machine, an old lock, an unsupported system) gives False, so
     the heartbeat decides, as before.
     """
+    return _lock_owner_alive(run.lock_file)
+
+
+def _lock_is_ours_to_judge(lock_file: Path) -> bool:
+    """True if the lock was made on this machine (so whether its process lives can be checked)."""
     try:
-        lock = json.loads(run.lock_file.read_text(encoding="utf-8"))
+        return json.loads(lock_file.read_text(encoding="utf-8")).get("host") == socket.gethostname()
+    except (OSError, ValueError):
+        return True  # unreadable: nothing is running behind it
+
+
+def _lock_owner_alive(lock_file: Path) -> bool:
+    try:
+        lock = json.loads(lock_file.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return False
     if lock.get("host") != socket.gethostname() or not lock.get("pid") or lock.get("started") is None:

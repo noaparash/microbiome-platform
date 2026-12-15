@@ -231,13 +231,12 @@ class MimicEngine(Engine):
             threshold = contrast_threshold([contrast], data.labels, planned=True)
             report_progress(f"miMic on the planned comparison: {contrast.name_a} vs {contrast.name_b}")
             result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0")
-            info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"],
+            info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"], "declared_by": planned[0]["declared_by"], "status": "done",
                     "finished_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
                     "side_a": list(contrast.side_a), "side_b": list(contrast.side_b),
                     "threshold": threshold.value, "threshold_reason": threshold.reason}
             rounds.append(Round(0, info, result))
-            summary.append(f"The comparison you planned, {contrast.name_a} vs {contrast.name_b}, was run with miMic "
-                           f"(round 0): {len(result.tables['significant_taxa'])} taxa by miMic's tree test.")
+            summary.append(_planned_line(contrast, result))
         else:
             summary.append("No comparison was planned, so miMic's tree test was not run. Choose pairs from the overview to run it.")
         return EngineResult(
@@ -251,6 +250,17 @@ class MimicEngine(Engine):
                     "constant_tolerance": CONSTANT_TOLERANCE,
                     "constant_taxa_removed": {f"{a} vs {b}": names for (a, b), names in overview.dropped.items()},
                     "planned": planned, "rounds": [r.info for r in rounds]})
+
+
+def _planned_line(contrast, result: EngineResult) -> str:
+    """One sentence on what miMic found on the planned comparison, saying when its gate did not pass."""
+    tree, leaf = len(result.tables["significant_taxa"]), len(result.tables["leaf_test_only"])
+    head = f"The comparison you planned, {contrast.name_a} vs {contrast.name_b}, was run with miMic (round 0): "
+    if result.record["post_hoc_start"] == "noAnova":
+        return (head + "miMic's a-priori test did not pass, so its tree test did not run (0 taxa). "
+                f"The leaf test alone found {leaf} taxa; they are listed separately as 'leaf test only', not as miMic's result.")
+    extra = f"; the leaf test alone found {leaf} more (listed separately)" if leaf else ""
+    return head + f"{tree} taxa by miMic's tree test{extra}."
 
 
 def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str], kind: str, taxonomy_level: int,
@@ -380,7 +390,10 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
             caption=("The taxonomy tree of the taxa miMic found, drawn by miMic itself. Each marker is a taxon; "
                      f"its colour gives the direction ({colours}). Shape: sphere = found by miMic's tree test and "
                      "by testing the leaf on its own, circle = the tree test only, square = the leaf test only "
-                     "(not miMic's result; listed separately). The background colour shows each taxon's family. "
+                     "(not miMic's result; listed separately). Circles without a name are taxa at higher levels on the "
+                     "path to a taxon that was found: miMic's tree test went down through them (p below the threshold "
+                     "at that step). The tables list the end of each path, as the authors' result files do. "
+                     "The background colour shows each taxon's family. "
                      f"{_mimic_result(shown)}"),
             details=("Drawn by mimic-da's own tree drawing (calculate_all_imgs_tag_corr, mode 'plot', then "
                      "creare_tree_view, ete3). A marker's size grows with -log10(p); for readability every marker is "

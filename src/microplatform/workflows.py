@@ -493,21 +493,33 @@ def build_dataset(
     return dataset.validate(), result
 
 
-def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices: dict | None = None) -> None:
-    """Run the chosen goal and store its outputs in the run folder.
-
-    ``choices`` are the engine's advanced settings (defaults when not given).
-    Raises ``UserFacingError`` with a message and a fix if it cannot run.
-    """
-    engine = check_goal(run, goal_id)
-    choices = engine.resolve(choices)
-    check_choices(run, engine, choices)
-
+def _settings_for_run(run: runs.Run, engine, choices: dict) -> tuple[PreprocessSettings, bool, int]:
+    """The preprocessing a run's engine uses, whether the table is used as it is, and the run's taxonomy level."""
     as_is = preprocessing_mode(run.meta(), profile_counts(run.counts())) == "as_is"
     settings = engine.settings_for(choices)
     level = run_level(run.meta())
     if not as_is:  # the run's level, for every tool (a table used as it is is not grouped again)
         settings = settings.with_changes(taxonomy_level=level)
+    return settings, as_is, level
+
+
+def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices: dict | None = None) -> None:
+    """Run the chosen goal and store its outputs in the run folder.
+
+    ``choices`` are the engine's advanced settings (defaults when not given).
+    Raises ``UserFacingError`` with a message and a fix if it cannot run.
+
+    For miMic with three or more groups, ``choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}, ...]}``
+    adds one round of comparisons to a finished run (``rounds.run_chosen``); nothing else of the run changes.
+    """
+    if choices and "chosen" in choices:
+        from microplatform import rounds
+        return rounds.run_chosen(run, goal_id, choices, cache_dir)
+    engine = check_goal(run, goal_id)
+    choices = engine.resolve(choices)
+    check_choices(run, engine, choices)
+
+    settings, as_is, level = _settings_for_run(run, engine, choices)
     run.set_status("running", goal=goal_id, error=None, choices=choices)
     try:
         dataset, result = build_dataset(run, settings, cache_dir, engine.name, as_is=as_is)
@@ -691,15 +703,18 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
 
 def _save_round(run: runs.Run, engine, round_, choices: dict) -> None:
     """One comparison's own tables, figures and record, in ``rounds/<n>/`` (laid out like the run's own)."""
-    folder = run.rounds_dir / str(round_.number)
-    result = round_.result
+    save_comparison(run.rounds_dir / str(round_.number), engine, round_.info, round_.result, choices)
+
+
+def save_comparison(folder: Path, engine, info: dict, result, choices: dict) -> None:
+    """Write one comparison's tables, figures and ``engine.json`` into ``folder``."""
     for name, table in result.tables.items():
         (folder / "tables").mkdir(parents=True, exist_ok=True)
         table.to_csv(folder / "tables" / f"{name}.csv", index=False)
     figures.export(result.figures, folder / "figures")
     figures.export_rendered(result.rendered, folder / "figures")
     (folder / "engine.json").write_text(json.dumps({
-        "tool": engine.name, "goal": engine.goal, "round": round_.info, "choices": choices,
+        "tool": engine.name, "goal": engine.goal, "round": info, "choices": choices,
         "summary": result.summary, "notes": result.notes, "record": result.record,
         "tables": list(result.tables),
         "highlight": list(result.highlight) if result.highlight else None,

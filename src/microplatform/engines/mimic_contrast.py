@@ -141,7 +141,8 @@ def parse_planned(value, declared_at: str) -> list[dict]:
     ``value`` is one comparison or a list of them; a comparison is ``{"side_a": ..., "side_b": ...}`` where
     a side is a group name or a list of names. Names are never split on any character, so a name with a
     comma or a bar is safe. At most one comparison can be planned. ``declared_at`` stamps a comparison
-    that has no time yet; one that has it keeps it, so reading the choices again does not move it.
+    that has no time yet (``declared_by`` = platform); one that has it keeps it, so reading the choices again
+    does not move it, and a time given by the caller is recorded as the caller's (``declared_by`` = caller).
     """
     if value in (None, "", [], ()):
         return []
@@ -162,9 +163,30 @@ def parse_planned(value, declared_at: str) -> list[dict]:
             raise UserFacingError(f"The planned comparison's {key.replace('_', ' ')} is not a list of group names.",
                                   "Give each side as one group name or a list of group names.")
         sides.append([str(n) for n in names])
-    return [{"side_a": sides[0], "side_b": sides[1], "declared_at": item.get("declared_at") or declared_at}]
+    # A time we stamped says so; a time that arrived with the comparison (mp.analyze) is the caller's word.
+    given = item.get("declared_at")
+    return [{"side_a": sides[0], "side_b": sides[1], "declared_at": given or declared_at,
+             "declared_by": (item.get("declared_by") or "caller") if given else "platform"}]
 
 
 def planned_contrast(planned: list[dict]) -> Contrast | None:
     """The ``Contrast`` of ``parse_planned``'s result, or None."""
     return Contrast(tuple(planned[0]["side_a"]), tuple(planned[0]["side_b"])) if planned else None
+
+
+def parse_chosen(value) -> list[Contrast]:
+    """The comparisons picked after the overview, as ``Contrast`` objects.
+
+    ``value`` is a list of ``{"side_a": ..., "side_b": ...}``, in the shape ``parse_planned`` takes (a side is
+    a group name or a list of names; names are never split on any character). Only the structure is checked
+    here; ``contrast_threshold`` refuses an empty list, a repeated pair and a merged side.
+    """
+    items = [value] if isinstance(value, dict) else value
+    if not isinstance(items, (list, tuple)) or not all(isinstance(i, dict) for i in items):
+        raise UserFacingError("The chosen comparisons must be a list of pairs, each with a side_a and a side_b.",
+                              'For example [{"side_a": ["A"], "side_b": ["B"]}].')
+    contrasts = []
+    for item in items:
+        entry = parse_planned(item, "")[0]
+        contrasts.append(Contrast(tuple(entry["side_a"]), tuple(entry["side_b"])))
+    return contrasts

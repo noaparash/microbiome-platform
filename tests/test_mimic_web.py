@@ -10,10 +10,13 @@ the overview, if any, in ``rounds/0/``. The comparisons chosen after the overvie
 """
 
 import json
+import os
 import re
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -220,10 +223,8 @@ def _norm_name(name: str) -> str:
 
 
 def tree_matches_tables(folder: Path) -> tuple[list[str], list[str]]:
-    """The taxa written in the tree against the taxa of the tables (miMic's and the leaf-only ones).
-
-    A node can only be drawn if a table lists it, and every listed taxon is drawn once. The tree's own
-    scale number is not a taxon. Returns the two sorted lists."""
+    """The names written in the tree against the taxa of the tables (miMic's and the leaf-only ones).
+    The tree's own scale number is not a taxon. Returns the two sorted lists."""
     svg = (folder / "figures" / "mimic_cladogram.svg").read_text()
     drawn = [_norm_label(t.strip()) for t in re.findall(r"<text[^>]*>(.*?)</text>", svg, re.S)
              if not re.fullmatch(r"[\d.]+", t.strip())]
@@ -233,26 +234,161 @@ def tree_matches_tables(folder: Path) -> tuple[list[str], list[str]]:
     return sorted(drawn), sorted(listed)
 
 
-@pytest.mark.parametrize("which", ["planned_pair", "planned_merged"])
-def test_the_tree_shows_only_what_the_tables_list(which, request):
-    """miMic's plot mode starts its second look from the top row when its gate failed; if that ever put
-    nodes in the tree that the tables lack, the two lists would differ."""
-    run = request.getfixturevalue(which)
-    drawn, listed = tree_matches_tables(run.rounds_dir / "0")
-    assert drawn and drawn == listed
+# The coloured circles without a name. The authors' tree draws, besides the taxa the tables list, the taxa
+# above them on their paths, each coloured by its own p at that step. This rebuilds that set from the arrays
+# the authors' drawing function receives (a spy records them; nothing is changed) and from the authors' own
+# helper functions, so each such circle can be checked against the tables.
+
+@pytest.fixture(scope="module", autouse=True)
+def tree_spy():
+    from microplatform.engines.mimic import load_mimic
+    load_mimic()
+    import mimic_da.miMic_test as mt
+    captured, original = {}, mt.creare_tree_view
+
+    def spy(names, mean_0, mean_1, directory, threshold_p=0.05, family_colors=None):
+        captured[os.path.realpath(os.getcwd())] = {"names": np.array(names).copy(), "p": np.array(mean_0).copy(),
+                                                   "s": np.array(mean_1).copy(), "thr": threshold_p}
+        return original(names, mean_0, mean_1, directory, threshold_p=threshold_p, family_colors=family_colors)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(mt, "creare_tree_view", spy)
+        yield captured
 
 
-def test_the_tree_check_can_fail(planned_pair, tmp_path):
-    """The check is not vacuous: a tree with one extra node, or one missing, is told apart."""
-    folder = planned_pair.rounds_dir / "0"
+def _lineage_name(node):
+    import mimic_da.miMic_test as mt
+    try:
+        return mt.create_list_of_names([";".join(node[0])])[0]
+    except Exception:  # the root and partial names have no table name
+        return None
+
+
+def coloured_circles(captured: dict, work_dir: Path) -> list[dict]:
+    """Every coloured circle the cladogram draws for a node that is in neither of miMic's result files
+    (its tree-test-only taxa are circles too): its name, its colour and the table names beneath it."""
+    import mimic_da.miMic_test as mt
+    import networkx as nx
+    cap = captured[os.path.realpath(work_dir)]
+    names, p, score, threshold = cap["names"], cap["p"], cap["s"], cap["thr"]
+    first = [None] * names.shape[1]
+    for col in range(names.shape[1]):  # the authors' choice of the leaves to draw
+        for row in reversed(range(names.shape[0])):
+            if "unassigned" in names[1, col].lower():
+                first[col] = "0.0"
+                break
+            if not any(ch.isalpha() for ch in names[row, col]):
+                continue
+            if first[col] is None:
+                first[col] = names[row, col] if (p[row, col] < threshold and p[row, col] != 0.0) else "0.0"
+            break
+    graph = mt.create_tax_tree(pd.Series(index=mt.create_list_of_names([c for c in first if c != "0.0"])))
+    in_files = set()
+    for file in ("miMic&Utest.pkl", "u_test_without_mimic.pkl"):
+        if (work_dir / file).exists():
+            in_files |= set(pd.read_pickle(work_dir / file).index)
+    nodes = {n for edge in graph.edges for n in edge if n[0]}
+    found = []
+    for node in nodes:
+        name = _lineage_name(node)
+        if name is None or name in in_files:
+            continue
+        cells = names == ";".join(node[0])
+        if not cells.any():
+            continue
+        p_here, score_here = p[cells].mean(), score[cells].mean()
+        if p_here < threshold and score_here != 0:
+            found.append({"node": node[0][-1], "name": name, "blue": bool(score_here > 0),
+                          "below": {_lineage_name(d) for d in nx.descendants(graph, node)} - {None}})
+    return found
+
+
+def svg_circles(folder: Path) -> tuple[int, int]:
+    """Blue and red circle markers in the cladogram (spheres use a gradient and squares are rectangles)."""
     svg = (folder / "figures" / "mimic_cladogram.svg").read_text()
-    (tmp_path / "figures").mkdir()
-    (tmp_path / "tables").mkdir()
-    for name, table in tables(None, folder).items():
-        table.iloc[1:].to_csv(tmp_path / "tables" / f"{name}.csv", index=False)  # a table lacking its first row
-    (tmp_path / "figures" / "mimic_cladogram.svg").write_text(svg)
-    drawn, listed = tree_matches_tables(tmp_path)
-    assert drawn != listed
+    return tuple(len(re.findall(rf'<g fill="{colour}"[^>]*>\s*<circle', svg)) for colour in ("#0000ff", "#ff0000"))
+
+
+def assert_circles_belong_to_the_tables(circles: list[dict], folder: Path) -> int:
+    """Each coloured circle is a taxon of the tables (a tree-test-only taxon) or lies above one on its path.
+    Returns how many lie above leaf-test-only taxa only (squares), which the rule allows."""
+    hits, leaf = tables(None, folder)["significant_taxa"], tables(None, folder)["leaf_test_only"]
+    tree_names, leaf_names = set(hits["taxon"]), set(leaf["taxon"])
+    only_squares = 0
+    for circle in circles:
+        above_tree = circle["name"] in tree_names or bool(circle["below"] & tree_names)
+        above_leaf = bool(circle["below"] & leaf_names)
+        assert above_tree or above_leaf, f"{circle['node']} is not on a path to any taxon of the tables"
+        only_squares += not above_tree
+    return only_squares
+
+
+@pytest.fixture(scope="module")
+def planned_ab(root, example):
+    run = upload(root, example)
+    jobs.submit(run, "differ", choices={"planned": [{"side_a": ["A"], "side_b": ["B"]}]})
+    jobs.run_now(run, root / "cache")
+    return run
+
+
+@pytest.fixture(scope="module")
+def planned_planted(root, example):
+    counts, taxonomy, _, _ = example
+    groups = md.random_groups(counts.index)
+    planted = md.planted(counts, groups)
+    run = workflows.start_run(root / "runs", sort_uploads(md.to_upload(planted, taxonomy, groups)))
+    jobs.submit(run, "differ", choices={"planned": [{"side_a": ["A"], "side_b": ["B"]}]})
+    jobs.run_now(run, root / "cache")
+    return run
+
+
+TREE_CASES = ["planned_ab", "planned_pair", "planned_merged", "planned_planted"]
+
+
+@pytest.mark.parametrize("which", TREE_CASES)
+def test_the_names_in_the_tree_are_the_names_in_the_tables(which, request):
+    drawn, listed = tree_matches_tables(request.getfixturevalue(which).rounds_dir / "0")
+    assert drawn == listed
+
+
+@pytest.mark.parametrize("which", TREE_CASES)
+def test_every_coloured_circle_is_a_taxon_of_the_tables_or_lies_above_one(which, request, tree_spy):
+    """The authors' tree also draws the taxa above each found taxon, coloured by their own p. Those circles
+    are not in the tables (which list the end of each path, like the authors' result files), so the check is
+    that every one of them is on the path of a taxon that is, and that the drawing holds no others."""
+    run = request.getfixturevalue(which)
+    folder = run.rounds_dir / "0"
+    circles = coloured_circles(tree_spy, run.path.resolve() / "work" / "mimic" / "rounds" / "0")
+    assert_circles_belong_to_the_tables(circles, folder)
+    assert (sum(c["blue"] for c in circles), sum(not c["blue"] for c in circles)) == svg_circles(folder)
+
+
+def test_when_the_gate_does_not_pass_the_tree_has_no_such_circles(planned_pair, tree_spy):
+    """A against C: miMic's gate fails, the plot code looks again from the top row, and finds nothing to colour."""
+    folder = planned_pair.rounds_dir / "0"
+    assert coloured_circles(tree_spy, planned_pair.path.resolve() / "work" / "mimic" / "rounds" / "0") == []
+    assert svg_circles(folder) == (0, 0)
+
+
+def test_circles_above_squares_only_exist_and_are_allowed(planned_ab, tree_spy):
+    """Reported finding: some circles lie only above leaf-test-only taxa. The authors draw the union of both
+    tests, so the rule allows them (the check above), and they are counted here so a change is noticed."""
+    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0")
+    assert assert_circles_belong_to_the_tables(circles, planned_ab.rounds_dir / "0") == 2
+
+
+def test_a_circle_off_every_path_of_the_tables_fails_the_check(planned_ab, tree_spy):
+    """Mutation: with the Bacteroidetes taxa taken out of the tables, the circles drawn for their paths belong
+    to no listed taxon, and the check says so."""
+    folder = planned_ab.rounds_dir / "0"
+    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0")
+    assert_circles_belong_to_the_tables(circles, folder)  # as it is: fine
+    kept = {name: (table[~table["taxon"].str.contains("p__Bacteroidetes")] if "taxon" in table else table)
+            for name, table in tables(None, folder).items()}
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(sys.modules[__name__], "tables", lambda run, folder=None: kept)
+        with pytest.raises(AssertionError, match="is not on a path to any taxon of the tables"):
+            assert_circles_belong_to_the_tables(circles, folder)
 
 
 # --- refusals, at submission --------------------------------------------------------------------
@@ -391,3 +527,33 @@ def test_a_recommended_task_is_never_started_by_itself(tmp_path):
         assert "goal" not in run.meta() or run.meta()["goal"] is None  # ... but not chosen
     finally:
         app.extensions["microplatform.worker"].stop()
+
+
+# --- the planned comparison's summary line, and who dated the plan -------------------------------
+
+def test_the_summary_says_when_the_gate_did_not_pass_and_what_the_leaf_test_found(planned_pair):
+    line = next(l for l in planned_pair.engine_record()["summary"] if l.startswith("The comparison you planned"))
+    assert "a-priori test did not pass" in line and "tree test did not run" in line
+    assert "found 83 taxa" in line and "leaf test only" in line
+    assert "0 taxa by miMic's tree test" not in line  # that wording hid the 83
+
+
+def test_the_summary_counts_both_tests_when_the_gate_passes(planned_ab):
+    line = next(l for l in planned_ab.engine_record()["summary"] if l.startswith("The comparison you planned"))
+    assert "47 taxa by miMic's tree test" in line and "the leaf test alone found 40 more" in line
+
+
+def test_a_date_given_by_the_caller_is_recorded_as_the_callers():
+    engine = MimicEngine()
+    given = engine.resolve({"planned": [{"side_a": ["A"], "side_b": ["B"], "declared_at": "2026-12-01T09:00:00+00:00"}]})
+    assert given["planned"][0]["declared_by"] == "caller"
+    assert given["planned"][0]["declared_at"] == "2026-12-01T09:00:00+00:00"
+    assert engine.resolve(given)["planned"] == given["planned"]  # read again, still the caller's
+    stamped = engine.resolve({"planned": [{"side_a": ["A"], "side_b": ["B"]}]})
+    assert stamped["planned"][0]["declared_by"] == "platform"
+    assert engine.resolve(stamped)["planned"] == stamped["planned"]  # read again by the worker: not moved
+
+
+def test_the_record_says_who_dated_the_plan(planned_pair):
+    assert planned_pair.engine_record()["record"]["planned"][0]["declared_by"] == "platform"
+    assert planned_pair.engine_record()["rounds"][0]["declared_by"] == "platform"

@@ -26,7 +26,21 @@ All notable changes to `microplatform`. The format follows
   tested sample was reported as significant in 6 of 20 runs; it is now left out, and the result equals the one
   without that column. Runs on the authors' example are unchanged.
 
+### Changed
+- miMic's cladogram caption (two groups as well) now says what the circles without a name are: taxa at higher
+  levels on the path to a taxon that was found, which miMic's tree test went down through (p below the threshold
+  at that step). The tables list the end of each path, as the authors' result files do. The tree itself is
+  unchanged.
+
 ### Added
+- miMic with three or more groups: after the overview, pairs of groups can be picked and miMic run on them as a new
+  round of the same analysis (`rounds/<n>/` of the run; the website's `POST /runs/<id>/contrast`, or
+  `run_goal(run, "differ", choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}, ...]})`). A pair is tested at
+  p < 0.05 x k / m (k pairs chosen together, m pairs in the overview), a pair already compared in any round (including
+  the planned one, in either order) is refused with where its results are, and a round never changes the finished
+  analysis: its overview, its planned comparison and its settings stay as they were. Each round has its own status,
+  and a round that fails does not fail the analysis. The summary of a planned comparison now also says when
+  miMic's a-priori test did not pass and how many taxa the leaf test alone found.
 - miMic with three or more groups. A label with three or more groups now runs: the results hold an overview of
   every pair of groups (a Mann-Whitney test per pair and a Kruskal-Wallis test over all groups, at every
   taxonomic level, with the false-discovery correction inside each pair and level; at the leaf level the

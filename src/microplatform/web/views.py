@@ -165,6 +165,24 @@ def run_goal(run_id: str):
     return redirect(url_for(".analysis", run_id=run.id, _anchor="results"))
 
 
+@bp.post("/runs/<run_id>/contrast")
+def choose_pairs(run_id: str):
+    """Run miMic on pairs picked from the overview of a finished analysis, as a new round (queued like any run).
+    Fields: one ``side_a`` and one ``side_b`` per pair, in the same order; a group name is never split."""
+    run = _get_run(run_id)
+    side_a, side_b = request.form.getlist("side_a"), request.form.getlist("side_b")
+    try:
+        if len(side_a) != len(side_b):
+            raise UserFacingError("Each chosen pair needs two groups.", "Choose both groups of every pair.")
+        number = jobs.submit_round(run, [{"side_a": [a], "side_b": [b]} for a, b in zip(side_a, side_b)])
+    except UserFacingError as exc:
+        _flash_error(exc)
+        return redirect(url_for(".analysis", run_id=run.id, _anchor="results"))
+    if current_app.config["JOBS"] == "inline":
+        jobs.run_round_now(run, number, current_app.config["CACHE_DIR"])
+    return redirect(url_for(".analysis", run_id=run.id, _anchor="results"))
+
+
 @bp.post("/runs/<run_id>/preprocessing")
 def set_preprocessing(run_id: str):
     """The data check's choice: use the table as it is, or preprocess it with MIPMLP."""
