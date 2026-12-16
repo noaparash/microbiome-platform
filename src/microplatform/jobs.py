@@ -61,10 +61,7 @@ def submit(
                          "Wait for it to finish; its page updates by itself.")
     engine = workflows.check_goal(run, goal_id)
     choices = engine.resolve(choices)
-    workflows.check_choices(run, engine, choices)
-    if rounds.active(run):
-        raise InputError("A comparison of this analysis is still running.",
-                         "Wait for it to finish before running the analysis again.")
+    workflows.check_rerun(run, engine, choices)
     email = (email or "").strip() or None
     if email and not email_enabled:
         raise InputError("Email notifications are not switched on on this server.",

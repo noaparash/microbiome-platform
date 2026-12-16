@@ -96,7 +96,7 @@ def tables(run, folder=None):
 
 
 def round_record(run, number=0):
-    return json.loads((run.rounds_dir / str(number) / "engine.json").read_text())
+    return json.loads((run.rounds_dir / str(number) / "1" / "engine.json").read_text())
 
 
 # --- the overview, with no comparison planned --------------------------------------------------
@@ -125,7 +125,7 @@ def test_the_levels_are_named_by_what_they_are(overview_only):
 def test_a_planned_pair_is_stored_in_round_zero_at_the_plain_threshold(planned_pair):
     run = planned_pair
     assert run.status == "done"
-    folder = run.rounds_dir / "0"
+    folder = run.rounds_dir / "0" / "1"
     assert {"significant_taxa", "leaf_test_only", "apriori_test"} <= set(tables(run, folder))
     assert (folder / "figures" / "mimic_cladogram.svg").exists()
     record = round_record(run)
@@ -137,7 +137,9 @@ def test_a_planned_pair_is_stored_in_round_zero_at_the_plain_threshold(planned_p
     assert record["round"]["kind"] == "planned" and record["round"]["threshold"] == 0.05
     # the run's own results are the overview, not that comparison
     assert "significant_taxa" not in tables(run)
-    assert run.engine_record()["rounds"] == [record["round"]]
+    listed = run.engine_record()["rounds"]
+    assert listed == [{k: v for k, v in record["round"].items() if k not in ("pair", "index")}]
+    assert json.loads((run.rounds_dir / "0" / "round.json").read_text()) == listed[0]  # laid out like every round
 
 
 def assert_declared_before_overview(run) -> None:
@@ -196,7 +198,7 @@ def test_a_merged_planned_comparison_runs_at_the_plain_threshold(planned_merged)
     assert record["contrast"] == {"side_a": ["B", "C"], "side_b": ["A"]}
     assert record["threshold_p"] == 0.05 and record["label_coding"] == {"0": "A", "1": "B + C"}
     assert record["post_hoc_start"] != "noAnova"  # the gate passes: miMic's tree test ran
-    assert len(tables(run, run.rounds_dir / "0")["significant_taxa"]) > 0
+    assert len(tables(run, run.rounds_dir / "0" / "1")["significant_taxa"]) > 0
 
 
 # --- what miMic does when its gate does not pass (noAnova) --------------------------------------
@@ -206,7 +208,7 @@ def test_when_the_gate_does_not_pass_the_leaf_test_still_runs_and_the_tree_is_dr
     inner = record["record"]
     assert inner["post_hoc_start"] == "noAnova"
     assert inner["significant_taxa"] == 0 and inner["leaf_test_only"] == 83
-    assert (planned_pair.rounds_dir / "0" / "figures" / "mimic_cladogram.svg").exists()
+    assert (planned_pair.rounds_dir / "0" / "1" / "figures" / "mimic_cladogram.svg").exists()
     text = " ".join(record["summary"])
     assert "only the leaf-level test was applied" in text
     assert "tree test found no significant taxa" in text
@@ -347,7 +349,7 @@ TREE_CASES = ["planned_ab", "planned_pair", "planned_merged", "planned_planted"]
 
 @pytest.mark.parametrize("which", TREE_CASES)
 def test_the_names_in_the_tree_are_the_names_in_the_tables(which, request):
-    drawn, listed = tree_matches_tables(request.getfixturevalue(which).rounds_dir / "0")
+    drawn, listed = tree_matches_tables(request.getfixturevalue(which).rounds_dir / "0" / "1")
     assert drawn == listed
 
 
@@ -357,31 +359,31 @@ def test_every_coloured_circle_is_a_taxon_of_the_tables_or_lies_above_one(which,
     are not in the tables (which list the end of each path, like the authors' result files), so the check is
     that every one of them is on the path of a taxon that is, and that the drawing holds no others."""
     run = request.getfixturevalue(which)
-    folder = run.rounds_dir / "0"
-    circles = coloured_circles(tree_spy, run.path.resolve() / "work" / "mimic" / "rounds" / "0")
+    folder = run.rounds_dir / "0" / "1"
+    circles = coloured_circles(tree_spy, run.path.resolve() / "work" / "mimic" / "rounds" / "0" / "1")
     assert_circles_belong_to_the_tables(circles, folder)
     assert (sum(c["blue"] for c in circles), sum(not c["blue"] for c in circles)) == svg_circles(folder)
 
 
 def test_when_the_gate_does_not_pass_the_tree_has_no_such_circles(planned_pair, tree_spy):
     """A against C: miMic's gate fails, the plot code looks again from the top row, and finds nothing to colour."""
-    folder = planned_pair.rounds_dir / "0"
-    assert coloured_circles(tree_spy, planned_pair.path.resolve() / "work" / "mimic" / "rounds" / "0") == []
+    folder = planned_pair.rounds_dir / "0" / "1"
+    assert coloured_circles(tree_spy, planned_pair.path.resolve() / "work" / "mimic" / "rounds" / "0" / "1") == []
     assert svg_circles(folder) == (0, 0)
 
 
 def test_circles_above_squares_only_exist_and_are_allowed(planned_ab, tree_spy):
     """Reported finding: some circles lie only above leaf-test-only taxa. The authors draw the union of both
     tests, so the rule allows them (the check above), and they are counted here so a change is noticed."""
-    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0")
-    assert assert_circles_belong_to_the_tables(circles, planned_ab.rounds_dir / "0") == 2
+    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0" / "1")
+    assert assert_circles_belong_to_the_tables(circles, planned_ab.rounds_dir / "0" / "1") == 2
 
 
 def test_a_circle_off_every_path_of_the_tables_fails_the_check(planned_ab, tree_spy):
     """Mutation: with the Bacteroidetes taxa taken out of the tables, the circles drawn for their paths belong
     to no listed taxon, and the check says so."""
-    folder = planned_ab.rounds_dir / "0"
-    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0")
+    folder = planned_ab.rounds_dir / "0" / "1"
+    circles = coloured_circles(tree_spy, planned_ab.path.resolve() / "work" / "mimic" / "rounds" / "0" / "1")
     assert_circles_belong_to_the_tables(circles, folder)  # as it is: fine
     kept = {name: (table[~table["taxon"].str.contains("p__Bacteroidetes")] if "taxon" in table else table)
             for name, table in tables(None, folder).items()}

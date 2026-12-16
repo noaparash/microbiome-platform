@@ -37,7 +37,6 @@ from microplatform.engines.mimic_groups import compared_groups
 ROUND_FILE = "round.json"
 ROUND_LOCK = "round.lock"
 KIND = "after_overview"
-COUNTED = ("queued", "running", "done")  # a pair in a round like this is "already compared" (a failed one is not)
 LOCK_WAIT_SECONDS = 60
 LOCK_STALE_SECONDS = 120
 
@@ -127,14 +126,97 @@ def _pair_key(side_a, side_b) -> frozenset:
 
 
 def _compared(entry: dict) -> list[tuple[frozenset, int]]:
-    """The pairs a round compares, as (unordered pair, index inside the round); a planned round has one."""
-    if "pairs" in entry:
-        return [(_pair_key(p["side_a"], p["side_b"]), i) for i, p in enumerate(entry["pairs"], 1)]
-    return [(_pair_key(entry["side_a"], entry["side_b"]), 0)]
+    """The pairs of a round that count as compared, as (unordered pair, index inside the round).
+
+    Every pair of a queued, running or finished round counts. In a round that failed part-way, a pair counts
+    exactly when its result was saved (``completed``): that result can be read, on the site and in the files,
+    so choosing the pair again would give a second look at the same comparison. The pairs without a result
+    can be chosen again. Round 0, the planned comparison, is laid out like every other round."""
+    saved = set(entry.get("completed", [])) if entry.get("status") == "failed" else None
+    return [(_pair_key(p["side_a"], p["side_b"]), i) for i, p in enumerate(entry["pairs"], 1)
+            if saved is None or i in saved]
 
 
 def _where(number: int, index: int) -> str:
-    return f"rounds/{number}/" + (f"{index}/" if index else "")
+    return f"rounds/{number}/{index}/"
+
+
+# --- what the run remembers about itself, across running it again ------------------------------------
+# ``meta["history"]`` is kept by ``Run.clear_results`` and by running the analysis again (they remove the
+# results, not the meta). It holds when the first overview of the run was finished (and the comparison
+# declared before it), and every pair that was compared with the round and time, so that running the
+# analysis again cannot be used to look at the overview and then declare a comparison "in advance", or to
+# take a second look at a pair.
+
+def history(run: runs.Run) -> dict:
+    return run.meta().get("history") or {}
+
+
+def _remember(run: runs.Run, change) -> None:
+    with _record_lock(run):
+        h = history(run)
+        change(h)
+        run.update_meta(history=h)
+
+
+def _same_comparison(a: dict, b: dict) -> bool:
+    """The same sides (a side is a set of groups; swapping the sides is another comparison: the colours swap)."""
+    return (frozenset(a["side_a"]), frozenset(a["side_b"])) == (frozenset(b["side_a"]), frozenset(b["side_b"]))
+
+
+def _remember_pairs(h: dict, number: int, pairs: list[dict], when: str, threshold: float) -> None:
+    known = {_pair_key(p["side_a"], p["side_b"]) for p in h.setdefault("compared", [])}
+    for pair in pairs:
+        if _pair_key(pair["side_a"], pair["side_b"]) not in known:
+            h["compared"].append({"round": number, "side_a": list(pair["side_a"]), "side_b": list(pair["side_b"]),
+                                  "at": when, "threshold": threshold})
+
+
+def note_overview(run: runs.Run, choices: dict, planned_rounds: list) -> None:
+    """The overview of this run was finished: write down when (the first time only), what was declared
+    before it, and the planned pair, if any, as compared."""
+    def change(h):
+        if "first_overview_at" not in h:
+            h["first_overview_at"] = _now()
+            h["planned"] = [dict(p) for p in (choices.get("planned") or [])]
+        for r in planned_rounds:
+            _remember_pairs(h, r.number, r.info["pairs"], r.info["finished_at"], r.info["threshold"])
+    _remember(run, change)
+
+
+def note_compared(run: runs.Run, number: int, pair: dict, threshold: float) -> None:
+    _remember(run, lambda h: _remember_pairs(h, number, [pair], _now(), threshold))
+
+
+def check_replan(run: runs.Run, choices: dict) -> None:
+    """Refuse a comparison declared "in advance" for a run whose overview was already shown.
+
+    Once the platform has shown the overview of this run, a new or different planned comparison would be
+    dated before an overview that was seen, and get the plain threshold. The comparison declared before the
+    first overview may be declared again, unchanged (it keeps its original time and ``declared_by``); a run
+    without a planned comparison may drop it. To compare other groups, choose them from the overview.
+    """
+    h = history(run)
+    if "first_overview_at" not in h or not choices.get("planned"):
+        return
+    new, old = choices["planned"], h.get("planned") or []
+    if len(new) == len(old) == 1 and _same_comparison(new[0], old[0]):
+        new[0]["declared_at"], new[0]["declared_by"] = old[0]["declared_at"], old[0].get("declared_by", "platform")
+        return
+    raise InputError(
+        f"A comparison cannot be planned in advance now: the overview of this analysis was already shown "
+        f"({h['first_overview_at'][:19].replace('T', ' ')} UTC).",
+        "Choose the pair from the overview instead: pairs chosen after the overview are tested at a stricter "
+        "threshold, which accounts for having seen it. "
+        + ("The comparison you planned before the overview can still be run again, unchanged."
+           if old else "This analysis had no comparison planned before its overview."))
+
+
+def _already_compared_before(run: runs.Run, key: frozenset) -> dict | None:
+    for item in history(run).get("compared", []):
+        if _pair_key(item["side_a"], item["side_b"]) == key:
+            return item
+    return None
 
 
 def submit_round(run: runs.Run, chosen) -> int:
@@ -163,8 +245,6 @@ def submit_round(run: runs.Run, chosen) -> int:
         for contrast in contrasts:
             key = _pair_key(contrast.side_a, contrast.side_b)
             for entry in rounds_of(run):
-                if entry.get("status") not in COUNTED and entry.get("round") != 0:
-                    continue
                 for done, index in _compared(entry):
                     if done == key:
                         raise InputError(
@@ -172,6 +252,15 @@ def submit_round(run: runs.Run, chosen) -> int:
                             f"{entry['round']} (status: {entry.get('status', 'done')}).",
                             f"The results are in {_where(entry['round'], index)} of this analysis. "
                             "Choose a pair that has not been compared.")
+            present = {_pair_key(p["side_a"], p["side_b"]) for e in rounds_of(run) for p in e["pairs"]}
+            before = None if key in present else _already_compared_before(run, key)
+            if before:  # compared, but its result went when the analysis was run again
+                raise InputError(
+                    f"'{contrast.name_a}' and '{contrast.name_b}' were already compared in this analysis "
+                    f"(round {before['round']}, {before['at'][:19].replace('T', ' ')} UTC), "
+                    "but the result was removed when the analysis was run again.",
+                    "A pair is compared once per analysis, so that the threshold keeps counting the comparisons "
+                    "made. Choose a pair that has not been compared, or upload the data as a new analysis.")
         number = 1
         while True:  # the folder is the claim on the number: only one submission can create it
             try:
@@ -181,7 +270,7 @@ def submit_round(run: runs.Run, chosen) -> int:
                 number += 1
         info = {"round": number, "kind": KIND, "status": "queued", "submitted_at": _now(),
                 "started_at": None, "finished_at": None, "k": len(contrasts), "m": groups * (groups - 1) // 2,
-                "pairs": pairs, "threshold": threshold.value, "threshold_reason": threshold.reason,
+                "pairs": pairs, "completed": [], "threshold": threshold.value, "threshold_reason": threshold.reason,
                 "error": None, "progress": None}
         _write_json(_info_file(run, number), info)
         _set_entry(run, info)
@@ -214,6 +303,9 @@ def execute_round(run: runs.Run, number: int, cache_dir: Path | None = None) -> 
             result = run_contrast(dataset, contrast, threshold,
                                   (run.path / "work" / engine.name.lower() / "rounds" / str(number) / str(index)).resolve())
             workflows.save_comparison(folder / str(index), engine, {**info, "pair": pair, "index": index}, result, choices)
+            info["completed"] = sorted({*info["completed"], index})  # its result can be read from now on
+            _save_info(run, info)
+            note_compared(run, number, pair, info["threshold"])
         info.update(status="done", progress=None)
     except UserFacingError as exc:
         info.update(status="failed", progress=None, error={"message": exc.message, "fix": exc.fix})

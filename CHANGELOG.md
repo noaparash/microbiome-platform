@@ -27,6 +27,15 @@ All notable changes to `microplatform`. The format follows
   without that column. Runs on the authors' example are unchanged.
 
 ### Changed
+- miMic with three or more groups: the comparison planned before the run is stored like every comparison chosen
+  later (`rounds/0/round.json` and `rounds/0/1/` with tables, figures and `engine.json`), and its entry lists its
+  `pairs`. Two-group and continuous runs are unchanged.
+- miMic with three or more groups: a run remembers when its overview was first finished and which pairs were
+  compared, also when the analysis is run again. After the overview has been shown, a comparison "planned in
+  advance" is refused unless it is the one declared before the first overview, which then keeps its original time.
+  A pair compared once cannot be chosen again after a re-run. In a round that failed part-way, a pair whose result
+  was saved counts as compared. `run_goal` on an existing run follows the same rules as the website, and no longer
+  leaves comparison folders without an entry.
 - miMic's cladogram caption (two groups as well) now says what the circles without a name are: taxa at higher
   levels on the path to a taxon that was found, which miMic's tree test went down through (p below the threshold
   at that step). The tables list the end of each path, as the authors' result files do. The tree itself is

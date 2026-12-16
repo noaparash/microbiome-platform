@@ -16,7 +16,7 @@ import pytest
 import microplatform as mp
 from microplatform import jobs, rounds, workflows
 from microplatform.core.errors import UserFacingError
-from microplatform.core.inputs import sort_uploads
+from microplatform.core.inputs import InputError, sort_uploads
 from microplatform.engines import mimic_contrast as mc
 from microplatform.web import create_app
 from tests import multigroup_data as md
@@ -432,3 +432,162 @@ def test_mutation_the_planned_level_for_a_chosen_pair_is_caught(make_run, monkey
     number = jobs.submit_round(run, [PAIR("A", "B")])
     with pytest.raises(AssertionError):
         assert rounds.read_round(run, number)["threshold"] == threshold_of(1, 3)
+
+
+# --- one layout for every round, rounds that fail half-way, and a run that is run again -------------
+
+def run_again(run, root, planned=None):
+    jobs.submit(run, "differ", choices={"planned": [planned]} if planned else None)
+    jobs.run_now(run, root / "cache")
+    assert run.status == "done", run.meta().get("error")
+
+
+def test_the_planned_round_is_laid_out_like_every_other_round(make_run, root):
+    run = make_run(planned=PAIR("B", "C"))
+    number = jobs.submit_round(run, [PAIR("A", "B")])
+    jobs.run_round_now(run, number, root / "cache")
+    for n in (0, number):
+        folder = run.rounds_dir / str(n)
+        assert (folder / "round.json").exists() and (folder / "1" / "engine.json").exists()
+        assert (folder / "1" / "tables").is_dir() and (folder / "1" / "figures").is_dir()
+        info = json.loads((folder / "round.json").read_text())
+        assert {"round", "kind", "status", "pairs", "completed", "threshold", "threshold_reason", "finished_at"} <= set(info)
+        assert info["round"] == n and info["status"] == "done" and info["completed"] == [1]
+        assert [e for e in run.engine_record()["rounds"] if e["round"] == n] == [info]
+        inner = json.loads((folder / "1" / "engine.json").read_text())["round"]
+        assert inner["pair"] == info["pairs"][0] and inner["index"] == 1
+
+
+def break_on_the_second_pair(monkeypatch):
+    real, calls = rounds.run_contrast, []
+
+    def second_fails(*args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise UserFacingError("miMic could not compare these two groups.", "Choose another pair.")
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(rounds, "run_contrast", second_fails)
+
+
+def test_in_a_round_that_failed_half_way_a_pair_with_a_saved_result_counts_as_compared(make_run, root, monkeypatch):
+    """Its result can be read on the site and in the files, so choosing it again would be a second look at it.
+    The pair without a result can be chosen again."""
+    run = make_run()
+    break_on_the_second_pair(monkeypatch)
+    with pytest.raises(UserFacingError, match="could not compare"):
+        workflows.run_goal(run, "differ", root / "cache", {"chosen": [PAIR("A", "B"), PAIR("A", "C")]})
+    info = rounds.read_round(run, 1)
+    assert info["status"] == "failed" and info["completed"] == [1] and run.status == "done"
+    assert (run.rounds_dir / "1" / "1" / "engine.json").exists()  # readable
+    assert not (run.rounds_dir / "1" / "2" / "engine.json").exists()
+    assert "rounds/1/1/" in refused(run, [PAIR("B", "A")], r"already compared, in round 1 \(status: failed\)").fix
+    monkeypatch.undo()
+    assert jobs.submit_round(run, [PAIR("A", "C")]) == 2  # no result: can be chosen again
+
+
+def test_mutation_failed_rounds_that_count_for_nothing_or_for_everything_are_caught(make_run, root, monkeypatch):
+    run = make_run()
+    break_on_the_second_pair(monkeypatch)
+    with pytest.raises(UserFacingError):
+        workflows.run_goal(run, "differ", root / "cache", {"chosen": [PAIR("A", "B"), PAIR("A", "C")]})
+    real = rounds._compared
+    # (a) a failed round counts for nothing, as before: the pair with a result is taken again
+    monkeypatch.setattr(rounds, "_compared", lambda e: [] if e.get("status") == "failed" else real(e))
+    with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
+        refused(run, [PAIR("A", "B")], "already compared")
+    # (b) every pair of a failed round counts: the pair without a result is refused too
+    monkeypatch.setattr(rounds, "_compared", lambda e: real({**e, "status": "done"}))
+    with pytest.raises(UserFacingError, match="already compared"):
+        jobs.submit_round(run, [PAIR("A", "C")])
+
+
+def test_the_run_remembers_its_first_overview_and_what_was_compared(make_run, root):
+    run = make_run(planned=PAIR("B", "C"))
+    h = rounds.history(run)
+    assert h["first_overview_at"] and h["planned"][0]["side_a"] == ["B"]
+    assert [(c["round"], c["side_a"], c["side_b"]) for c in h["compared"]] == [(0, ["B"], ["C"])]
+    number = jobs.submit_round(run, [PAIR("A", "B")])
+    jobs.run_round_now(run, number, root / "cache")
+    after = rounds.history(run)
+    assert [c["round"] for c in after["compared"]] == [0, 1] and after["compared"][1]["threshold"] == threshold_of(1, 3)
+    run.clear_results()
+    assert rounds.history(run) == after  # what the run remembers is not a result
+
+
+@pytest.fixture(scope="module")
+def run_again_scenario(make_run, root):
+    """A run with the plan B-C and a round A-B, which is then run again with the same plan."""
+    run = make_run(planned=PAIR("B", "C"))
+    jobs.run_round_now(run, jobs.submit_round(run, [PAIR("A", "B")]), root / "cache")
+    before = rounds.history(run)
+    run_again(run, root, planned=PAIR("B", "C"))
+    return run, before
+
+
+def test_running_again_with_the_same_plan_is_allowed_and_keeps_the_original_time(run_again_scenario):
+    run, before = run_again_scenario
+    planned = run.engine_record()["record"]["planned"][0]
+    assert planned["declared_at"] == before["planned"][0]["declared_at"]
+    assert planned["declared_by"] == before["planned"][0]["declared_by"]
+    assert rounds.history(run)["first_overview_at"] == before["first_overview_at"]
+    assert [e["round"] for e in rounds_of(run)] == [0] and not (run.rounds_dir / "1").exists()  # round 1's result went
+
+
+def rounds_of(run):
+    return rounds.rounds_of(run)
+
+
+def test_after_running_again_a_pair_that_was_compared_is_still_compared(run_again_scenario):
+    run, _ = run_again_scenario
+    error = refused(run, [PAIR("A", "B")], "removed when the analysis was run again")
+    assert "round 1" in error.message
+    refused(run, [PAIR("C", "B")], "already compared, in round 0")  # the planned pair is back in round 0
+
+
+@pytest.mark.parametrize("planned", [PAIR("A", "B"), PAIR("C", "B")])
+def test_running_again_with_another_or_swapped_plan_is_refused(run_again_scenario, planned):
+    run, _ = run_again_scenario
+    before = {"files": files_of(run), "meta": run.meta()}
+    with pytest.raises(InputError, match="cannot be planned in advance now") as caught:
+        jobs.submit(run, "differ", choices={"planned": [planned]})
+    assert "choose the pair from the overview" in caught.value.fix.lower() or "Choose the pair from the overview" in caught.value.fix
+    assert files_of(run) == before["files"] and run.meta() == before["meta"]  # nothing was cleared or queued
+    with pytest.raises(InputError, match="cannot be planned in advance now"):  # the package follows the same rule
+        workflows.run_goal(run, "differ", choices={"planned": [planned]})
+    assert files_of(run) == before["files"]
+
+
+def test_a_run_planned_with_nothing_cannot_gain_a_plan_after_its_overview(make_run):
+    run = make_run()
+    with pytest.raises(InputError, match="cannot be planned in advance now") as caught:
+        jobs.submit(run, "differ", choices={"planned": [PAIR("A", "B")]})
+    assert "no comparison planned before its overview" in caught.value.fix
+
+
+def test_running_the_whole_analysis_again_follows_the_same_rules_and_leaves_no_stale_rounds(make_run, root):
+    run = make_run(planned=PAIR("B", "C"))
+    number = jobs.submit_round(run, [PAIR("A", "B")])
+    with pytest.raises(InputError, match="still running"):  # the package, not only the website
+        workflows.run_goal(run, "differ", root / "cache")
+    jobs.run_round_now(run, number, root / "cache")
+    workflows.run_goal(run, "differ", root / "cache", {"planned": [PAIR("B", "C")]})
+    assert sorted(p.name for p in run.rounds_dir.iterdir()) == ["0"]  # no rounds/1 without an entry
+    assert [e["round"] for e in rounds_of(run)] == [0]
+
+
+def test_mutation_without_the_history_a_compared_pair_can_be_chosen_after_running_again(run_again_scenario, monkeypatch):
+    run, _ = run_again_scenario
+    monkeypatch.setattr(rounds, "_already_compared_before", lambda run_, key: None)
+    with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
+        refused(run, [PAIR("A", "B")], "removed when the analysis was run again")
+
+
+def test_mutation_without_the_stored_time_a_new_plan_gets_through(make_run, monkeypatch):
+    run = make_run(planned=PAIR("B", "C"))
+    with pytest.raises(InputError, match="cannot be planned in advance now"):  # as it is
+        jobs.submit(run, "differ", choices={"planned": [PAIR("A", "B")]})
+    monkeypatch.setattr(rounds, "history", lambda run_: {})
+    with pytest.raises(pytest.fail.Exception, match="DID NOT RAISE"):
+        with pytest.raises(InputError, match="cannot be planned in advance now"):
+            jobs.submit(run, "differ", choices={"planned": [PAIR("A", "B")]})

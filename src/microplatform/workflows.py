@@ -517,7 +517,8 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
         return rounds.run_chosen(run, goal_id, choices, cache_dir)
     engine = check_goal(run, goal_id)
     choices = engine.resolve(choices)
-    check_choices(run, engine, choices)
+    check_rerun(run, engine, choices)
+    shutil.rmtree(run.rounds_dir, ignore_errors=True)  # rounds of an earlier run are replaced with it (the run keeps its history)
 
     settings, as_is, level = _settings_for_run(run, engine, choices)
     run.set_status("running", goal=goal_id, error=None, choices=choices)
@@ -539,6 +540,9 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
         if engine.uses_tree_images and not as_is and level in COARSE_LEVELS:
             found.notes.append(COARSE_NOTE.format(level=level_name(level)))
         _save_engine_result(run, engine, found, choices)
+        if (found.record or {}).get("mode") == "overview of groups":
+            from microplatform import rounds
+            rounds.note_overview(run, choices, found.rounds)
     except UserFacingError as exc:
         run.set_status("failed", error={"message": exc.message, "fix": exc.fix}, progress=None)
         raise
@@ -657,6 +661,18 @@ def _dataset_name(run: runs.Run) -> str | None:
     return Path(name).stem if name else None
 
 
+def check_rerun(run: runs.Run, engine, choices: dict) -> None:
+    """Everything that must hold before an analysis is run (again) on ``run``: the choices fit its labels,
+    a comparison declared now is allowed (``rounds.check_replan``), and no comparison of it is running.
+    ``jobs.submit`` and ``run_goal`` both call this, so the website and the package follow the same rules."""
+    from microplatform import rounds
+    check_choices(run, engine, choices)
+    rounds.check_replan(run, choices)
+    if rounds.active(run):
+        raise InputError("A comparison of this analysis is still running.",
+                         "Wait for it to finish before running the analysis again.")
+
+
 def check_choices(run: runs.Run, engine, choices: dict) -> None:
     """Refuse choices the run's labels cannot satisfy (for example an unknown group in a planned comparison),
     so it happens when the analysis is queued, before anything runs."""
@@ -702,8 +718,13 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
 
 
 def _save_round(run: runs.Run, engine, round_, choices: dict) -> None:
-    """One comparison's own tables, figures and record, in ``rounds/<n>/`` (laid out like the run's own)."""
-    save_comparison(run.rounds_dir / str(round_.number), engine, round_.info, round_.result, choices)
+    """A round written by the run itself (the planned comparison, round 0), laid out exactly like a round chosen
+    later: ``rounds/<n>/round.json`` and ``rounds/<n>/<i>/`` for each of its pairs."""
+    folder = run.rounds_dir / str(round_.number)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "round.json").write_text(json.dumps(round_.info, indent=2, default=str), encoding="utf-8")
+    for index, pair in enumerate(round_.info["pairs"], 1):  # the planned round has one pair
+        save_comparison(folder / str(index), engine, {**round_.info, "pair": pair, "index": index}, round_.result, choices)
 
 
 def save_comparison(folder: Path, engine, info: dict, result, choices: dict) -> None:

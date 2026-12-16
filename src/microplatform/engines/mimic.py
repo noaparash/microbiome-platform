@@ -230,10 +230,10 @@ class MimicEngine(Engine):
         if contrast:
             threshold = contrast_threshold([contrast], data.labels, planned=True)
             report_progress(f"miMic on the planned comparison: {contrast.name_a} vs {contrast.name_b}")
-            result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0")
+            result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0" / "1")
             info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"], "declared_by": planned[0]["declared_by"], "status": "done",
                     "finished_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
-                    "side_a": list(contrast.side_a), "side_b": list(contrast.side_b),
+                    "pairs": [{"side_a": list(contrast.side_a), "side_b": list(contrast.side_b)}], "completed": [1],
                     "threshold": threshold.value, "threshold_reason": threshold.reason}
             rounds.append(Round(0, info, result))
             summary.append(_planned_line(contrast, result))
