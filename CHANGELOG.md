@@ -9,6 +9,13 @@ All notable changes to `microplatform`. The format follows
 ## [Unreleased]
 
 ### Fixed
+- miMic's a-priori test that passes at species level only is now reported. The authors' table of the test has
+  no species row (their plot mode drops the eighth level; mimic-da 1.0.1, unchanged), so the platform said "no
+  link at any taxonomic level" although the test had passed. In that case, and only then, the species row is added
+  from the authors' own test-mode value, and the run record says so (`apriori_species_row`). This also affects
+  runs with two groups or a continuous label.
+- With three or more groups, the summary of the planned comparison no longer says that the a-priori test did not
+  pass when it passed and the tree test then found nothing.
 - miMic at phylum level no longer ends in "Something went wrong on our side". With a table that names only two
   ranks, miMic's post-hoc test goes one level deeper than the table has when its first test passes but no
   kingdom or phylum is significant, and the authors' code fails with an `IndexError` (mimic-da 1.0.1, unchanged).

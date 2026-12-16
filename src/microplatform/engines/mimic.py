@@ -289,9 +289,13 @@ def _planned_line(contrast, result: EngineResult) -> str:
     """One sentence on what miMic found on the planned comparison, saying when its gate did not pass."""
     tree, leaf = len(result.tables["significant_taxa"]), len(result.tables["leaf_test_only"])
     head = f"The comparison you planned, {contrast.name_a} vs {contrast.name_b}, was run with miMic (round 0): "
-    if result.record["post_hoc_start"] == "noAnova":
-        return (head + "miMic's a-priori test did not pass, so its tree test did not run (0 taxa). "
-                f"The leaf test alone found {leaf} taxa; they are listed separately as 'leaf test only', not as miMic's result.")
+    alone = f"The leaf test alone found {leaf} taxa; they are listed separately as 'leaf test only', not as miMic's result."
+    if not result.tables["apriori_test"]["significant"].any():
+        return head + "miMic's a-priori test did not pass, so its tree test did not run (0 taxa). " + alone
+    # miMic gives the same answer ("noAnova") when the gate passed and its tree test then found nothing
+    if result.record["post_hoc_start"] in ("noAnova", "nosignificant"):
+        return (head + "miMic's a-priori test passed, but its tree test found no significant taxa starting from "
+                "kingdom, phylum or class (0 taxa). " + alone)
     extra = f"; the leaf test alone found {leaf} more (listed separately)" if leaf else ""
     return head + f"{tree} taxa by miMic's tree test{extra}."
 
@@ -333,6 +337,8 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
             raise  # any other IndexError is not this known limit: let it surface as the bug it is
         levels = apply_nested_anova(samba_output, str(images), tag, mode="plot", eval=test,
                                     threshold_p=threshold)
+        levels, gate_row_added = _with_species_row(levels, apply_nested_anova, samba_output, images, tag, test,
+                                                   threshold)
 
     found = _significant_taxa(work_dir, start, kind, coding)
     # miMic's result is its tree test (the authors' just_mimic.csv). Taxa that only the plain leaf
@@ -361,6 +367,7 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
             "authors_plots": PLOT_CALL if drawn else not_drawn,
             "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
             "plot_seed": PLOT_SEED,
+            **({"apriori_species_row": SPECIES_ROW_RECORD} if gate_row_added else {}),
         },
     )
 
@@ -545,6 +552,30 @@ def _significant_taxa(work_dir: Path, start, kind: str, coding: dict) -> pd.Data
 
 def _index_of(path: Path) -> set:
     return set(pd.read_pickle(path).index) if path.exists() else set()
+
+
+SPECIES_ROW_RECORD = ("added from apply_nested_anova(mode='test'): the a-priori test passed at species level only, and "
+                      "the authors' plot-mode table has no species row (mimic-da 1.0.1, unchanged)")
+
+
+def _with_species_row(levels: pd.DataFrame, apply_nested_anova, samba_output, images: Path, tag: pd.DataFrame,
+                      test: str, threshold: float) -> tuple[pd.DataFrame, bool]:
+    """The a-priori table with its species row, when that row is the only one that passed.
+
+    miMic's gate tests one level per row of the image (root, then kingdom ... species: eight rows). In plot mode
+    the authors' table has rows 1-7 only, so the eighth is silently dropped. miMic's own run (test mode) does use
+    it, so a gate that passed at species only would be reported as "no link at any level". If no listed level is
+    significant, the test-mode P (their function, unchanged: it stops at the first level that passes, so here
+    it reaches the last one) is asked for, and added if it passed. Returns (table, whether a row was added)."""
+    row = samba_output[0].shape[1]  # the number of the last level the gate tests
+    if row in levels.index or (pd.to_numeric(levels["nested-p"], errors="coerce") < threshold).any():
+        return levels, False
+    p = apply_nested_anova(samba_output, str(images), tag, mode="test", eval=test, threshold_p=threshold)
+    if not p < threshold:
+        return levels, False
+    levels = levels.copy()
+    levels.loc[row] = p
+    return levels, True
 
 
 def _apriori_table(levels: pd.DataFrame, threshold: float) -> pd.DataFrame:

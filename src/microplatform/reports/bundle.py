@@ -116,7 +116,7 @@ def build_bundle(run: Run) -> bytes:
         if run.tables_dir.exists():
             for path in sorted(run.tables_dir.glob("*.csv")):
                 zf.write(path, f"{DATA}/tables/{path.name}")
-        _add_rounds(zf, run)
+        _add_rounds(zf, run, in_report=report is not None)
         zf.write(run.counts_file, f"{DATA}/inputs/counts.csv")
         if run.labels_file.exists():
             zf.write(run.labels_file, f"{DATA}/inputs/labels.csv")
@@ -131,7 +131,7 @@ def build_bundle(run: Run) -> bytes:
     return buffer.getvalue()
 
 
-def _add_rounds(zf: zipfile.ZipFile, run: Run) -> None:
+def _add_rounds(zf: zipfile.ZipFile, run: Run, in_report: bool = True) -> None:
     """The comparisons of an analysis with three or more groups: ``data/rounds/<n>/round.json`` and each
     comparison's folder (tables, figures, ``engine.json``), plus ``data/rounds/COMPARISONS.txt`` listing every
     comparison with its level and the reason for that level."""
@@ -152,8 +152,9 @@ def _add_rounds(zf: zipfile.ZipFile, run: Run) -> None:
                          f"round {entry['status']}, {result}")
     if lines:
         zf.writestr(f"{DATA}/rounds/COMPARISONS.txt",
-                    "miMic on the chosen comparisons (their trees and tables are in the folders beside this file,\n"
-                    "not in report.html)\n\n" + "\n".join(lines) + "\n")
+                    "miMic on the chosen comparisons. Their full files are in the folders beside this file"
+                    + ("; report.html shows\nthe main results of each." if in_report else ".")
+                    + "\n\n" + "\n".join(lines) + "\n")
 
 
 def figure_notes(run: Run) -> str:

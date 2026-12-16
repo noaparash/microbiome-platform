@@ -4,7 +4,8 @@ Someone who only receives the folder opens this first. Every figure the run prod
 its own title, caption and method details, exactly as the manifest holds them (nothing is rewritten here);
 the PNGs and the site's fonts are embedded, so the file works offline and can be shared on its own and
 opening it sends nothing anywhere. Order: header, findings, 1 result, 2 data quality, 3 descriptive
-overview (composition with a "Show composition at:" switch, diversity, sparsity), footer.
+overview (composition with a "Show composition at:" switch, diversity, sparsity), footer. An analysis of three
+or more groups also has "Comparisons between groups" after the result: one card per comparison.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ import re
 from collections import defaultdict
 from datetime import datetime
 from pathlib import Path
+
+import pandas as pd
 
 from microplatform.core.preprocessing import level_name
 from microplatform.core.profiler import RANKS
@@ -29,6 +32,12 @@ FONT_FILES = (("Sora", "normal", "sora-latin-wght-normal.woff2"), ("Mulish", "no
               ("Mulish", "italic", "mulish-latin-wght-italic.woff2"))
 STATIC = Path(__file__).resolve().parent.parent / "web" / "static"
 SECTIONS = (("findings", "1 · Result"), ("quality", "2 · Data quality"), ("overview", "3 · Descriptive overview"))
+TABLE_ROWS = 50  # taxa of one comparison listed in the report; the CSV has them all
+COMPARISONS_HEADING = "Comparisons between groups"
+NOT_FINISHED = "This comparison had not finished when the download was made."
+CHOSEN_LEVEL_NOTE = ("A pair you choose after seeing the chart is tested at a stricter level: 0.05 × (pairs chosen "
+                     "together ÷ all {total} pairs). This controls the average rate of false findings over the "
+                     "comparisons you chose, not the chance of any single false finding. Each pair is compared once.")
 OVERVIEW_NOTE = ("Mostly descriptive. These figures show what your data looks like (composition, diversity and "
                  "sparsity), computed from your uploaded table. They are the same whichever task you ran, and are "
                  "not the analysis result. Where a figure carries group tests they are exploratory.")
@@ -40,13 +49,17 @@ def build_report(run: Run, data_folder: str = "data") -> str:
     manifest = load_manifest(run.figures_dir)
     by_section = {key: [f for f in manifest if f.section == key] for key, _ in SECTIONS}
     body = [_header(run, meta, record, engine), _findings(engine)]
+    comparisons = _comparisons(run, engine, data_folder)  # "" unless the run compared three or more groups
     for key, heading in SECTIONS:
         body.append(_section(run, key, heading, by_section[key], _default_level(meta, record, by_section["overview"])))
+        if key == "findings":
+            body.append(comparisons)
+    style = STYLE + (COMPARISONS_STYLE if comparisons else "")
     body.append(_footer(engine, record, data_folder))
     title = f"Results report: {meta.get('counts_name', run.id)}"
     return (f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
-            f"<title>{_e(title)}</title>\n<style>\n{_fonts()}{_root()}{STYLE}</style>\n</head>\n<body>\n"
+            f"<title>{_e(title)}</title>\n<style>\n{_fonts()}{_root()}{style}</style>\n</head>\n<body>\n"
             f"<div class=\"page\">\n{''.join(body)}</div>\n<script>\n{SWITCH_JS}</script>\n</body>\n</html>\n")
 
 
@@ -142,6 +155,82 @@ def _figure(run: Run, fig: ExportedFigure) -> str:
     badge_html = f"<span class=\"badge {badge}\">{badge.capitalize()}</span>" if badge else ""
     return (f"<figure class=\"fig\"><div class=\"fig-head\"><h3>{_e(fig.title)}</h3>{badge_html}</div>"
             f"{image}<figcaption>{_e(fig.caption)}</figcaption>{details}</figure>\n")
+
+
+def _comparisons(run: Run, engine: dict | None, data_folder: str) -> str:
+    """One card per comparison of an analysis with three or more groups, in the screen's words
+    (``groups_view``): its level and why, what miMic found, its tree and the main table. The other figures and
+    the full tables are linked in the download."""
+    from microplatform.groups_view import groups_view
+
+    groups = groups_view(run, engine)
+    if groups is None or not groups.rounds:
+        return ""
+    out = [f"<h2 class=\"sec\">{_e(COMPARISONS_HEADING)}</h2>\n",
+           f"<p class=\"note\"><b>{_e(groups.extension_label)}.</b> {_e(groups.extension_note)}</p>\n"]
+    if any(r.kind != "planned" for r in groups.rounds):
+        out.append(f"<p class=\"note\">{_e(CHOSEN_LEVEL_NOTE.format(total=groups.total_pairs))}</p>\n")
+    for round_ in groups.rounds:
+        for c in round_.comparisons:
+            out.append(_comparison(run, groups, round_, c, f"{data_folder}/rounds/{c.round}/{c.index}"))
+    return "".join(out)
+
+
+def _comparison(run: Run, groups, round_, c, folder: str) -> str:
+    out = [f"<article class=\"cmp\"><div class=\"fig-head\"><h3>{_e(c.title)}</h3>"
+           f"<span class=\"badge descriptive\">{_e(round_.title)}: {_e(round_.status_text)}</span></div>",
+           f"<p class=\"level\">Tested at p &lt; {_e(round_.level_text)} <span>({_e(round_.reason)})</span>.</p>"]
+    if round_.status == "failed" and round_.error:
+        out.append(f"<p class=\"failed\">{_e(round_.error.get('message', ''))} {_e(round_.error.get('fix') or '')}</p>")
+    if not c.done:
+        text = groups.no_result_failed if round_.status == "failed" else NOT_FINISHED
+        return "".join(out) + f"<p class=\"note\">{_e(text)}</p></article>\n"
+    out.append("<ul>" + "".join(f"<li>{_e(line)}</li>" for line in c.summary) + "</ul>")
+    if c.notes:
+        out.append("<ul class=\"note\">" + "".join(f"<li>{_e(line)}</li>" for line in c.notes) + "</ul>")
+    tree = next((f for f in c.figures if f.name == "mimic_cladogram"), None)
+    png = run.rounds_dir / str(c.round) / str(c.index) / "figures" / tree.files.get("png", "") if tree else None
+    if png is not None and png.is_file():
+        out.append(f"<p class=\"legend\">In the tree: <span class=\"a\">Blue: higher in {_e(c.name_a)}</span> · "
+                   f"<span class=\"b\">Red: higher in {_e(c.name_b)}</span></p>"
+                   f"<figure class=\"tree\"><img src=\"data:image/png;base64,"
+                   f"{base64.b64encode(png.read_bytes()).decode('ascii')}\" alt=\"{_e(tree.title)}: {_e(c.title)}\" "
+                   f"loading=\"lazy\"><figcaption>{_e(tree.caption)}</figcaption></figure>")
+    else:
+        out.append(f"<p class=\"note\">{_e(c.figure_note or 'miMic drew no tree for this comparison.')}</p>")
+    out.append(_comparison_tables(run, c, folder))
+    if c.pairwise is not None:
+        out.append("<h4>The pairs behind this comparison, from the overview (leaf test)</h4>"
+                   + _table(c.pairwise))
+    return "".join(out) + "</article>\n"
+
+
+def _comparison_tables(run: Run, c, folder: str) -> str:
+    """miMic's own result; the leaf-test-only table takes its place when the tree test found nothing."""
+    headings = {name: heading for name, heading, _, _ in c.tables}
+    totals = {name: total for name, _, _, total in c.tables}
+    shown = "significant_taxa" if totals.get("significant_taxa") else "leaf_test_only"
+    out = []
+    if totals.get(shown):
+        table = pd.read_csv(run.rounds_dir / str(c.round) / str(c.index) / "tables" / f"{shown}.csv",
+                            float_precision="round_trip").sort_values("p", kind="stable").head(TABLE_ROWS)
+        table = table[[k for k in ("name", "direction", "p", "found_by") if k in table.columns]]
+        table = table.assign(p=[f"{v:.3g}" for v in table["p"]]).rename(
+            columns={"name": "taxon", "p": "p-value", "found_by": "found by"})
+        more = f", the {TABLE_ROWS} with the smallest p-values shown" if totals[shown] > TABLE_ROWS else ""
+        out.append(f"<h4>{_e(headings[shown])} ({totals[shown]:,}{more})</h4>" + _table(table))
+    links = " · ".join(f"<a href=\"{_e(folder)}/tables/{_e(n)}.csv\">{_e(n.replace('_', ' '))}</a>"
+                       for n in c.table_names)
+    out.append(f"<p class=\"note\">Full tables (CSV): {links}. The other figures of this comparison are in "
+               f"<code>{_e(folder)}/figures/</code>. These links work when the download is unzipped.</p>")
+    return "".join(out)
+
+
+def _table(table: pd.DataFrame) -> str:
+    head = "".join(f"<th>{_e(k)}</th>" for k in table.columns)
+    rows = "".join("<tr>" + "".join(f"<td>{_e(v)}</td>" for v in row) + "</tr>"
+                   for row in table.itertuples(index=False, name=None))
+    return f"<div class=\"scroll\"><table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>"
 
 
 def _footer(engine: dict | None, record: dict, data_folder: str) -> str:
@@ -251,6 +340,20 @@ footer{margin-top:34px;padding-top:18px;border-top:1px solid var(--border);color
 footer ul{padding-left:1.2rem}
 footer li{margin:4px 0;overflow-wrap:anywhere}
 @media print{body{background:#fff}.switcher{display:none}.comp[hidden]{display:none!important}}
+"""
+
+COMPARISONS_STYLE = """\
+.cmp{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:18px 20px 16px;margin:0 0 14px}
+.cmp h3{font-size:1.1rem}
+.cmp h4{font-family:var(--head);font-size:.98rem;margin:18px 0 6px}
+.cmp ul{padding-left:1.2rem;margin:10px 0}
+.level{margin:6px 0 0}.level span{color:var(--muted)}
+.failed{color:var(--amber);font-weight:700}
+.legend{font-weight:600;margin:12px 0 0}.legend .a{color:#1f4fb4}.legend .b{color:#b3261e}
+.tree{margin:0}.tree img{display:block;width:100%;height:auto;margin:10px 0;background:#fff;border:1px solid #eef5f7;border-radius:10px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:.9rem}
+th,td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--border);vertical-align:top}
 """
 
 SWITCH_JS = """\

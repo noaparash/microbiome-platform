@@ -4,6 +4,7 @@ choosing pairs, and the rounds, in every state the page can be in.
 The package works out what is shown (``groups_view``); these tests go through the website, as a user would.
 """
 
+import html as html_lib
 import io
 import json
 import re
@@ -14,6 +15,8 @@ import pytest
 
 from microplatform import jobs, rounds, runs, workflows
 from microplatform.core.errors import UserFacingError
+from microplatform.groups_view import EXTENSION_NOTE
+from microplatform.reports import report
 from microplatform.web import create_app
 from tests import multigroup_data as md
 
@@ -275,3 +278,70 @@ def test_a_failed_round_shows_its_error_and_the_pair_can_be_chosen_again(client,
     assert "No result for this comparison: it can be chosen again." in html
     assert [json.loads(b["value"]) for b in Form(html).named("pair")] == [["A", "B"], ["A", "C"], ["B", "C"]]
     assert "data-poll" not in html and the_run(app, url).status == "done"
+
+
+# --- report.html: one card per comparison, in the screen's words -----------------------------------
+
+def report_of(run) -> str:
+    return report.build_report(run)
+
+
+def test_the_report_shows_the_planned_comparison_with_its_level_tree_and_tables(client, planned):
+    _, screen, run = planned
+    text = report_of(run)
+    assert "Comparisons between groups" in text and html_lib.escape(EXTENSION_NOTE) in text
+    assert text.index("1 · Result") < text.index("Comparisons between groups") < text.index("2 · Data quality")
+    card = text.split('<article class="cmp">')[1].split("</article>")[0]
+    assert "<h3>B + C vs A</h3>" in card and "Planned comparison: Finished" in card
+    assert "Tested at p &lt; 0.05" in card and "planned before the overview" in card
+    assert "Blue: higher in B + C" in card and "Red: higher in A" in card
+    assert 'src="data:image/png;base64,' in card and "miMic&#x27;s cladogram" in card
+    assert "Taxa found by miMic&#x27;s tree test" in card and "<td>" in card
+    assert 'href="data/rounds/0/1/tables/significant_taxa.csv"' in card
+    assert "The pairs behind this comparison" in card
+    # no comparison was chosen afterwards, so the stricter level is not explained
+    assert "stricter level" not in text
+    with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(run))) as bundle:
+        names, in_zip = set(bundle.namelist()), bundle.read("report.html").decode()
+        listed = bundle.read("data/rounds/COMPARISONS.txt").decode()
+    links = re.findall(r'href="(data/[^"]+)"', in_zip)
+    assert links and set(links) <= names
+    assert "report.html shows" in listed
+
+
+def test_the_report_says_the_stricter_level_in_the_screens_words(client, app, example):
+    url = upload(client, example)
+    analyse(client, url)
+    run = the_run(app, url)
+    assert "Comparisons between groups" not in report_of(run)  # nothing was compared yet
+    client.post(f"{url}/contrast", data={"pair": [json.dumps(["A", "B"])]})
+    text = report_of(run)
+    assert "Round 1: Finished" in text and "chosen after the overview: 1 of 3 pairs" in text
+    assert "Tested at p &lt; 0.0167" in text
+    screen = re.sub(r"<[^>]+>", "", page(client, url))
+    sentence = report.CHOSEN_LEVEL_NOTE.format(total=3)
+    assert " ".join(sentence.split()) in " ".join(screen.split())
+    assert html_lib.escape(sentence) in text
+
+
+@pytest.mark.parametrize("status, shown", [("queued", "had not finished"), ("running", "had not finished"),
+                                           ("failed", "No result for this comparison: it can be chosen again.")])
+def test_the_report_says_what_has_no_result(client, app, example, status, shown):
+    url = upload(client, example)
+    analyse(client, url)
+    run = the_run(app, url)
+    jobs.submit_round(run, [{"side_a": ["A"], "side_b": ["B"]}])
+    info = rounds.read_round(run, 1)
+    info.update(status=status, error={"message": "miMic stopped.", "fix": "Try again."} if status == "failed" else None)
+    rounds._save_info(run, info)
+    card = report_of(run).split('<article class="cmp">')[1]
+    assert shown in card and "<img" not in card.split("</article>")[0]
+    assert ("miMic stopped. Try again." in card) == (status == "failed")
+
+
+def test_a_group_name_cannot_add_markup_to_the_report(client, app, example):
+    counts, taxonomy, groups = example
+    url = upload(client, example, groups.where(groups != "A", "<b>A</b>"))
+    analyse(client, url, ["<b>A</b>"], ["B"])
+    text = report_of(the_run(app, url))
+    assert "<b>A</b> vs" not in text and "&lt;b&gt;A&lt;/b&gt; vs B" in text

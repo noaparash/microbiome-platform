@@ -3,13 +3,11 @@
 {% from "_figures.html" import figure_grid, result_table %}
 {% set groups = view.groups %}
 {% set level = groups.level(requested_level) %}
-{% set STATUS = {"queued": "Waiting to start", "running": "Running", "done": "Finished", "failed": "Failed"} %}
+{% set STATUS = groups.status_words %}
 
 <section class="groups section-break" id="overview" aria-labelledby="groups-heading">
-  <h3 id="groups-heading">Overview of every pair of groups <span class="badge">Platform extension</span></h3>
-  <p class="extension-note">Comparing three or more groups is a platform extension: miMic was written for two
-    groups or a continuous label. miMic itself runs unchanged on every comparison. The overview below does not
-    include miMic's gate (a-priori) test.</p>
+  <h3 id="groups-heading">Overview of every pair of groups <span class="badge">{{ groups.extension_label }}</span></h3>
+  <p class="extension-note">{{ groups.extension_note }}</p>
   <p class="muted">{% for name, size in groups.sizes.items() %}{{ name }}: {{ size|count }} samples{{ " · " if not loop.last }}{% endfor %}</p>
 
   <nav class="level-switch" aria-label="Level of the overview">
@@ -74,11 +72,10 @@
       You can close this page; it updates by itself.</p>
   {% endif %}
   {% for round in groups.rounds %}
-    {% set title = "Planned comparison" if round.kind == "planned" else "Round " ~ round.number %}
     <details class="round round-{{ round.status }}" id="round-{{ round.number }}"
              {% if round.number == groups.latest or round.status in ("queued", "running", "failed") %}open{% endif %}>
-      <summary><strong>{{ title }}:</strong> {{ round.comparisons|map(attribute="title")|join(", ") }}
-        <span class="round-status">{{ STATUS[round.status] }}</span></summary>
+      <summary><strong>{{ round.title }}:</strong> {{ round.comparisons|map(attribute="title")|join(", ") }}
+        <span class="round-status">{{ round.status_text }}</span></summary>
       <p class="round-level">Each comparison is tested at p&nbsp;&lt;&nbsp;{{ round.level_text }}
         <span class="muted">({{ round.reason }})</span>.</p>
       {% if round.status == "failed" and round.error %}
@@ -112,8 +109,7 @@
               {% endfor %}
             </p>
           {% else %}
-            <p class="muted">{% if round.status == "failed" %}No result for this comparison: it can be chosen again.
-              {%- else %}The result will appear here.{% endif %}</p>
+            <p class="muted">{{ groups.no_result_failed if round.status == "failed" else groups.no_result_yet }}</p>
           {% endif %}
           {% if c.pairwise is not none %}
             <h5>The pairs behind this comparison, from the overview (leaf test)</h5>

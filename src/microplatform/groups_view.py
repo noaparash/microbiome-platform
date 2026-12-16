@@ -20,6 +20,14 @@ TREE_TABLES = (("significant_taxa", "Taxa found by miMic's tree test"),
                ("leaf_test_only", "Found by the leaf test only (not miMic's result)"))
 OVERVIEW_FIGURE = "mimic_overview_"
 ROWS = 20
+# The words the screen and report.html share.
+STATUS = {"queued": "Waiting to start", "running": "Running", "done": "Finished", "failed": "Failed"}
+EXTENSION_LABEL = "Platform extension"
+EXTENSION_NOTE = ("Comparing three or more groups is a platform extension: miMic was written for two groups or a "
+                  "continuous label. miMic itself runs unchanged on every comparison. The overview below does not "
+                  "include miMic's gate (a-priori) test.")
+NO_RESULT_FAILED = "No result for this comparison: it can be chosen again."
+NO_RESULT_YET = "The result will appear here."
 
 
 @dataclass
@@ -86,6 +94,14 @@ class Round:
     progress: str | None = None
 
     @property
+    def title(self) -> str:
+        return "Planned comparison" if self.kind == "planned" else f"Round {self.number}"
+
+    @property
+    def status_text(self) -> str:
+        return STATUS[self.status]
+
+    @property
     def level_text(self) -> str:
         return f"{self.threshold:.3g}"
 
@@ -100,6 +116,11 @@ class GroupsView:
     pairs: list[Pair]
     total_pairs: int  # m: all pairs of groups that are compared
     rounds: list[Round]
+    extension_label: str = EXTENSION_LABEL
+    extension_note: str = EXTENSION_NOTE
+    no_result_failed: str = NO_RESULT_FAILED
+    no_result_yet: str = NO_RESULT_YET
+    status_words: dict[str, str] = field(default_factory=lambda: dict(STATUS))
 
     def level(self, requested: str | None = None) -> str:
         return requested if requested in self.levels else LEAVES
