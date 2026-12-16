@@ -6,6 +6,7 @@ No business logic lives here (see "Package first" in docs/package-guide.md).
 from __future__ import annotations
 
 import io
+import json
 import os
 from pathlib import Path
 
@@ -132,7 +133,7 @@ def analysis(run_id: str):
     view = workflows.describe(_get_run(run_id))
     composition = request.args.get("composition")
     return render_template("analysis.html", view=view, email_enabled=_notifier() is not None,
-                           composition=composition,
+                           composition=composition, level=request.args.get("level"),
                            taxon=workflows.taxon_lookup(view, request.args.get("taxon_level"),
                                                         request.args.get("taxon"), composition))
 
@@ -168,19 +169,48 @@ def run_goal(run_id: str):
 @bp.post("/runs/<run_id>/contrast")
 def choose_pairs(run_id: str):
     """Run miMic on pairs picked from the overview of a finished analysis, as a new round (queued like any run).
-    Fields: one ``side_a`` and one ``side_b`` per pair, in the same order; a group name is never split."""
+    Fields: one ``pair`` per chosen pair (a JSON list of its two groups, as the page's checkboxes send them), or
+    one ``side_a`` and one ``side_b`` per pair, in the same order. A group name is never split."""
     run = _get_run(run_id)
     side_a, side_b = request.form.getlist("side_a"), request.form.getlist("side_b")
     try:
+        for value in request.form.getlist("pair"):
+            a, b = _pair_field(value)
+            side_a.append(a)
+            side_b.append(b)
         if len(side_a) != len(side_b):
             raise UserFacingError("Each chosen pair needs two groups.", "Choose both groups of every pair.")
         number = jobs.submit_round(run, [{"side_a": [a], "side_b": [b]} for a, b in zip(side_a, side_b)])
     except UserFacingError as exc:
         _flash_error(exc)
-        return redirect(url_for(".analysis", run_id=run.id, _anchor="results"))
+        return redirect(url_for(".analysis", run_id=run.id, _anchor="choose"))
     if current_app.config["JOBS"] == "inline":
         jobs.run_round_now(run, number, current_app.config["CACHE_DIR"])
-    return redirect(url_for(".analysis", run_id=run.id, _anchor="results"))
+    return redirect(url_for(".analysis", run_id=run.id, _anchor=f"round-{number}"))
+
+
+def _pair_field(value: str) -> tuple[str, str]:
+    """The two group names of one ``pair`` field."""
+    try:
+        a, b = json.loads(value)
+        if not (isinstance(a, str) and isinstance(b, str)):
+            raise ValueError
+    except (ValueError, TypeError):
+        raise UserFacingError("The chosen pairs could not be read.", "Choose the pairs on the page again.") from None
+    return a, b
+
+
+@bp.get("/runs/<run_id>/rounds/<int:number>/<int:index>/<any(figures, tables):kind>/<name>")
+def round_file(run_id: str, number: int, index: int, kind: str, name: str):
+    """A figure or table of one comparison of a round."""
+    path = _get_run(run_id).round_file(number, index, kind, name)
+    if path is None:
+        abort(404)
+    if kind == "tables":
+        return send_file(path, mimetype="text/csv", as_attachment=True,
+                         download_name=f"{_stem(_get_run(run_id))}_round{number}_{index}_{name}")
+    return send_file(path, mimetype=MEDIA_TYPES.get(path.suffix),
+                     as_attachment=request.args.get("download") == "1")
 
 
 @bp.post("/runs/<run_id>/preprocessing")

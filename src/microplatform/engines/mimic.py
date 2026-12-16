@@ -243,6 +243,7 @@ class MimicEngine(Engine):
             summary=summary,
             notes=[f"Leaf level ({BASIS_LEAVES}) matches miMic's own leaf test. The other levels are a plain test "
                    "per level, not miMic's tree test."],
+            figures=_overview_figures(overview),
             tables=tables, rounds=rounds,
             record={"tool": "miMic", "package": "mimic-da", "version": version("mimic-da"),
                     "extension": "platform", "mode": "overview of groups", "overview_started_at": overview_started,
@@ -250,6 +251,38 @@ class MimicEngine(Engine):
                     "constant_tolerance": CONSTANT_TOLERANCE,
                     "constant_taxa_removed": {f"{a} vs {b}": names for (a, b), names in overview.dropped.items()},
                     "planned": planned, "rounds": [r.info for r in rounds]})
+
+
+def _overview_figures(overview) -> list[Figure]:
+    """One barplot per level of the overview: how many taxa differ in each pair of groups. The pairs are in
+    the groups' order, the same at every level, and the bars are one neutral colour (blue and red mean the
+    two sides of a comparison, in miMic's trees)."""
+    from microplatform.engines.mimic_groups import LEAVES
+
+    names = list(overview.groups)
+    every = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]
+    series = "Taxa that differ"
+    out = []
+    present = [level for level in (LEAVES, "phylum", "class", "order", "family", "genus", "species")
+               if level in set(overview.counts["level"])]
+    for level in present:
+        part = overview.counts[overview.counts["level"] == level].set_index(["group_a", "group_b"])
+        rows = [[f"{a} vs {b}", int(part["significant"].get((a, b), 0)), series,
+                 int(part["higher_in_a"].get((a, b), 0)), int(part["higher_in_b"].get((a, b), 0)),
+                 int(part["tested"].get((a, b), 0))] for a, b in every]
+        data = pd.DataFrame(rows, columns=["pair", "differ", "series", "higher_in_A", "higher_in_B", "tested"])
+        what = "miMic's leaf test" if level == LEAVES else f"a plain per-level test at {level} level"
+        name = "leaves" if level == LEAVES else f"{level} level"
+        out.append(Figure(
+            name=f"mimic_overview_{level}", title=f"Taxa that differ between each pair of groups ({name})",
+            caption=(f"For every pair of groups, the number of taxa that differ by {what} (p < {overview.alpha:g} "
+                     "after the false-discovery correction inside that pair). Platform extension; miMic's gate "
+                     "(a-priori) test is not part of this overview."),
+            data=data, kind="grouped_barh", x="differ", y="pair", color_by="series", colors=((series, "#57534e"),),
+            x_label="Taxa that differ", y_label="", section="findings",
+            hover="%{customdata[0]}: %{x:,} taxa differ<extra></extra>",
+        ))
+    return out
 
 
 def _planned_line(contrast, result: EngineResult) -> str:

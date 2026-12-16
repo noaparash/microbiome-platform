@@ -18,7 +18,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from microplatform import runs
+from microplatform import groups_view, runs
 from microplatform.core.contract import ID_COLUMN, Dataset, InputKind
 from microplatform.core.errors import UserFacingError
 from microplatform.core.inputs import (
@@ -127,6 +127,14 @@ class RunView:
     taxonomy_level: int = SPECIES  # the run's level (see ``set_taxonomy_level``)
     taxonomy_levels: tuple[LevelOption, ...] = ()  # the levels this table can use, coarsest first
 
+    groups: groups_view.GroupsView | None = None  # miMic with 3+ groups: the overview, pairs and rounds
+    plan_groups: groups_view.PlanGroups | None = None  # the "Plan a comparison" field, for 3+ groups
+
+    def group_figure(self, level: str) -> list[figures.ExportedFigure]:
+        """The overview's barplot of one level (as a list, for the page's figure grid)."""
+        name = groups_view.OVERVIEW_FIGURE + level
+        return [f for f in self.figures if f.name == name]
+
     @property
     def as_is(self) -> bool:
         """The table is used as uploaded, without MIPMLP (it already looks preprocessed)."""
@@ -159,7 +167,9 @@ class RunView:
 
     @property
     def findings(self) -> list[figures.ExportedFigure]:
-        return [f for f in self.figures if f.section == "findings"]
+        """The findings' figures; the overview's barplots are shown with the overview, one level at a time."""
+        return [f for f in self.figures
+                if f.section == "findings" and not f.name.startswith(groups_view.OVERVIEW_FIGURE)]
 
     @property
     def quality_figures(self) -> list[figures.ExportedFigure]:
@@ -380,6 +390,9 @@ def describe(run: runs.Run) -> RunView:
         preprocessing=mode,
         taxonomy_level=run_level(meta),
         taxonomy_levels=taxonomy_levels(profile),
+        groups=groups_view.groups_view(run, engine),
+        plan_groups=(groups_view.plan_groups(run, label_profile.values, label_profile.kind)
+                     if usable_labels else None),
     )
 
 

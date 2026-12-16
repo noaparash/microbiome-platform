@@ -37,6 +37,8 @@ Analysis: {analysis}
 FIGURES.txt                   every figure's title, caption (how to read it) and method details
 tables/processed_table.csv    {processed}
 tables/<table>.csv            the analysis' result tables (e.g. significant taxa), if any
+rounds/                       miMic with three or more groups: one folder per comparison round, with its
+                              level and the reason (round.json, COMPARISONS.txt), trees and tables
 inputs/                       the files you uploaded
 run_info/record.json          preprocessing settings and version, to reproduce this run
 run_info/analysis.json        the analysis tool's version, settings and findings, if any
@@ -114,6 +116,7 @@ def build_bundle(run: Run) -> bytes:
         if run.tables_dir.exists():
             for path in sorted(run.tables_dir.glob("*.csv")):
                 zf.write(path, f"{DATA}/tables/{path.name}")
+        _add_rounds(zf, run)
         zf.write(run.counts_file, f"{DATA}/inputs/counts.csv")
         if run.labels_file.exists():
             zf.write(run.labels_file, f"{DATA}/inputs/labels.csv")
@@ -126,6 +129,31 @@ def build_bundle(run: Run) -> bytes:
                 if path.is_file() and path.suffix != ".json":
                     zf.write(path, f"{figure_folder(sections.get(path.name, 'quality'))}/{path.name}")
     return buffer.getvalue()
+
+
+def _add_rounds(zf: zipfile.ZipFile, run: Run) -> None:
+    """The comparisons of an analysis with three or more groups: ``data/rounds/<n>/round.json`` and each
+    comparison's folder (tables, figures, ``engine.json``), plus ``data/rounds/COMPARISONS.txt`` listing every
+    comparison with its level and the reason for that level."""
+    lines = []
+    for entry in (run.engine_record() or {}).get("rounds", []):
+        folder = run.rounds_dir / str(entry["round"])
+        if not folder.is_dir():
+            continue
+        for path in sorted(folder.rglob("*")):
+            # the JSON copies of figures are only for the web page; locks are not results
+            web_only = path.suffix == ".json" and path.parent.name == "figures"
+            if path.is_file() and not web_only and path.suffix not in (".lock", ".tmp", ".log"):
+                zf.write(path, f"{DATA}/rounds/{path.relative_to(run.rounds_dir).as_posix()}")
+        for index, pair in enumerate(entry["pairs"], 1):
+            result = f"results in {index}/" if index in entry.get("completed", []) else "no result"
+            lines.append(f"rounds/{entry['round']}/: {' + '.join(pair['side_a'])} vs {' + '.join(pair['side_b'])}, "
+                         f"p < {entry['threshold']!r} ({entry['threshold_reason']}); "
+                         f"round {entry['status']}, {result}")
+    if lines:
+        zf.writestr(f"{DATA}/rounds/COMPARISONS.txt",
+                    "miMic on the chosen comparisons (their trees and tables are in the folders beside this file,\n"
+                    "not in report.html)\n\n" + "\n".join(lines) + "\n")
 
 
 def figure_notes(run: Run) -> str:

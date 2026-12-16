@@ -106,6 +106,12 @@ class Run:
         """A result table by exact file name, or None (never anything outside the tables folder)."""
         return _exact_file(self.tables_dir, name)
 
+    def round_file(self, number: int, index: int, kind: str, name: str) -> Path | None:
+        """A file of one comparison of a round (``kind``: "figures" or "tables") by exact name, or None."""
+        if kind not in ("figures", "tables"):
+            return None
+        return _exact_file(self.rounds_dir / str(int(number)) / str(int(index)) / kind, name)
+
     def save_engine_record(self, record: dict) -> None:
         self.engine_file.write_text(json.dumps(record, indent=2, default=str), encoding="utf-8")
 

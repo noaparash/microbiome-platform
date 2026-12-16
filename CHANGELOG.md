@@ -42,6 +42,12 @@ All notable changes to `microplatform`. The format follows
   unchanged.
 
 ### Added
+- The website's screen for miMic with three or more groups (a platform extension): one optional planned
+  comparison in the Plan step (a group on one side cannot be ticked on the other), a barplot of how many taxa
+  differ in every pair at each level (same pair order at every level), choosing pairs from it with the level
+  they will be tested at shown before sending, and each comparison with its status, level, tree, tables and,
+  for a merged side, the pairs behind it. "Download everything" now includes `data/rounds/` with each
+  comparison's level and reason. Two-group pages are unchanged.
 - miMic with three or more groups: after the overview, pairs of groups can be picked and miMic run on them as a new
   round of the same analysis (`rounds/<n>/` of the run; the website's `POST /runs/<id>/contrast`, or
   `run_goal(run, "differ", choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}, ...]})`). A pair is tested at

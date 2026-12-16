@@ -536,3 +536,34 @@ pre.code { background: var(--surface-2); border: 1px solid var(--border); paddin
 .taxon-pick input { flex: 1 1 16rem; min-width: 0; }
 .taxon-look .muted { margin: 0.5rem 0 0.75rem; }
 .taxon-look .figures { margin-top: 0.75rem; }
+
+/* miMic with three or more groups: the plan's two sides, the pairs to choose, and the rounds. */
+.badge { font-family: var(--font); font-size: 0.75rem; font-weight: 700; padding: 0.15rem 0.55rem; border-radius: 999px;
+  background: var(--accent-soft); color: var(--text); border: 1px solid var(--border); vertical-align: middle; }
+.extension-note { font-size: 0.95rem; }
+.groups .figures-single { max-width: none; } /* the chart as wide as the table under it */
+.groups .table-scroll { margin-top: 1rem; }
+.sides { display: grid; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); gap: 0 1.5rem; }
+.option-choice.is-disabled, .option-choice input:disabled + span { color: var(--muted); cursor: default; }
+.pairs { border: 0; padding: 0; margin: 0 0 0.75rem; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr)); gap: 0.5rem; }
+.pair { display: flex; flex-wrap: wrap; align-items: center; gap: 0.35rem 0.6rem; margin: 0; padding: 0.55rem 0.75rem;
+  border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+label.pair { cursor: pointer; }
+.pair input { accent-color: var(--accent-ink); width: 1.05rem; height: 1.05rem; }
+.pair a { color: var(--accent-ink); }
+.pair.is-compared { background: var(--surface-2); }
+.threshold-line { font-weight: 700; }
+.running-rounds { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.6rem; }
+.round { border: 1px solid var(--border); border-radius: 12px; background: var(--surface-2); padding: 0.75rem 1rem; margin-bottom: 0.75rem; }
+.round > summary { cursor: pointer; overflow-wrap: anywhere; }
+.round-status { font-size: 0.8rem; font-weight: 700; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid var(--border); background: var(--surface); margin-left: 0.4rem; white-space: nowrap; }
+.round-failed .round-status { color: var(--error); background: var(--error-soft); }
+.comparison { margin-top: 1rem; border-top: 1px solid var(--border); padding-top: 0.75rem; min-width: 0; }
+.comparison h4 { margin: 0 0 0.4rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.comparison h5 { margin: 1rem 0 0.4rem; font-size: 0.95rem; }
+.side-legend { display: flex; flex-wrap: wrap; gap: 0.3rem 1.25rem; margin: 0 0 0.6rem; }
+.side { display: inline-flex; align-items: center; gap: 0.4rem; }
+.side-dot { width: 0.85rem; height: 0.85rem; border-radius: 50%; flex: none; }
+.side-dot-a { background: #1f4fd8; }  /* miMic's blue: side A */
+.side-dot-b { background: #c81e1e; }  /* miMic's red: side B */
+@media (max-width: 480px) { .round { padding: 0.6rem; } }
