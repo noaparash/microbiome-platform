@@ -32,6 +32,14 @@ All notable changes to `microplatform`. The format follows
   site shows them, in reading order (findings, 1 result, 2 data quality, 3 descriptive overview), badges for
   descriptive and exploratory captions, and a "Show composition at:" switch over the ranks the run drew
   (`reports/report.py`). Colours come from the site's stylesheet; light only.
+- **MetaPhlAn read counts are accepted** (`metaphlan.COUNTS_VALIDATED = True`). Confirmed on a real counts
+  file, a public sample (ERR5532537, American Gut Project; `tests/data/metaphlan_counts/`), in the three
+  forms: the merged table (clades as rows), the same table with samples as rows, and the single-sample
+  profile from `-t rel_ab_w_read_stats`. The species are those of the percentage table of the same sample,
+  the counts are whole numbers, and their sum (816,172) is the profile's "estimated reads mapped", below
+  the 1,324,736 reads processed. Each species' share of the counts is close to, but not equal to, its
+  percentage (MetaPhlAn corrects for genome length). The note shown for a percentage file, which suggests
+  uploading read counts, is now correct; the switch stays so counts can be turned off again.
 
 ### Changed (results ZIP layout)
 - Everything except `report.html` is now under `data/`: `1_result/`, `2_data_quality/`,

@@ -16,9 +16,11 @@ The values are recognised as one of two forms:
   what that limits: no sequencing depth, and MIPMLP's log (log10 of value + 0.1) brings species below
   about 0.1% close to the value for "absent".
 
-**The read-count form is switched off** (``COUNTS_VALIDATED = False``) until it has been confirmed on a
-real MetaPhlAn counts file: such a file gets a clear message instead of an analysis. The code path is
-built and tested on constructed files; set the flag to True once the real file has confirmed it.
+**The read-count form is on** (``COUNTS_VALIDATED = True``): it was confirmed on a real MetaPhlAn counts
+file, a public sample (ERR5532537, American Gut Project; ``tests/data/metaphlan_counts/``): the species
+are those of the percentage table of the same sample, the counts are whole numbers, and their sum is the
+profile's "estimated reads mapped" (below the reads processed). The flag stays as a switch: with it False,
+a counts file gets a clear message instead of an analysis.
 
 Layouts accepted (all recognised by MetaPhlAn's ``#mpa_…`` line or a ``clade_name`` header):
 
@@ -51,7 +53,7 @@ READS = "estimated_number_of_reads_from_the_clade"
 RELATIVE = "relative_abundance"
 IGNORED = {"clade_taxid", "ncbi_tax_id", "coverage", "additional_species"}  # per-clade columns, not samples
 UNCLASSIFIED = "unclassified"
-COUNTS_VALIDATED = False  # the read-count form, off until confirmed on a real MetaPhlAn counts file
+COUNTS_VALIDATED = True  # the read-count form; confirmed on a real MetaPhlAn counts file (see above)
 LOW_PERCENT = 0.1  # MIPMLP adds 0.1 before its log: % values below this end up close to "absent"
 _RANKS = re.compile(r"\s*[|,;]\s*")
 
