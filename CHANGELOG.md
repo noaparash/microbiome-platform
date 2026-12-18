@@ -8,6 +8,16 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Performance
+- miMic no longer computes its interaction network (`build_interactions`, which only writes `plots/interaction.png`).
+  No page, download or table of the platform uses that file, and the authors' code goes through every pair of the taxa
+  found, which on a table with thousands of taxa takes hours. The authors' code is unchanged: the website's engine
+  swaps that one function for the duration of the run (declared in `engines/mimic_authors.ADJUSTMENTS` as
+  `no_interactions`, and recorded in the run record as `authors_plots_skipped`). The tables, the tree, the RP/SP check
+  and the random numbers are byte-for-byte the same as before, for two groups and for three or more (a test runs the
+  same analysis with and without the network and compares them). `engines/mimic_authors.py`, which makes the
+  authors' whole output outside the website, still draws it.
+
 ### Fixed
 - miMic's a-priori test that passes at species level only is now reported. The authors' table of the test has
   no species row (their plot mode drops the eighth level; mimic-da 1.0.1, unchanged), so the platform said "no

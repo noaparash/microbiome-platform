@@ -95,6 +95,11 @@ ADJUSTMENTS = {
             "matplotlib's settings are restored after the run (miMic changes them globally).",
     "no_window": "miMic opens the tree in an interactive window (ete3 show) before saving it; without a "
                  "screen that window is skipped (the saved files are unchanged).",
+    "no_interactions": "Only when asked for (compatible(skip_interactions=True)), which the website's engine does and "
+                       "this bundle does not: miMic's interaction network (build_interactions, which only writes "
+                       "plots/interaction.png) is not computed. It goes through every pair of the taxa found, so on a "
+                       "table with thousands of taxa it takes hours; the website shows and delivers no such file. "
+                       "Nothing else reads its result (the tables, the tree, RP/SP and the random numbers are the same).",
     "offscreen": "Qt draws offscreen (QT_QPA_PLATFORM=offscreen), as miMic forces the Qt5Agg backend.",
 }
 
@@ -200,8 +205,9 @@ CALLS = {
 
 
 @contextlib.contextmanager
-def compatible():
-    """The ``ADJUSTMENTS``, applied to miMic's module only for the duration of a run."""
+def compatible(skip_interactions: bool = False):
+    """The ``ADJUSTMENTS``, applied to miMic's module only for the duration of a run. ``skip_interactions``:
+    also leave out the interaction network (``no_interactions``); the authors' bundle never asks for it."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     load_mimic()
     import ete3
@@ -212,7 +218,8 @@ def compatible():
 
     seen: dict = {}
     saved = {"stats": mt.stats, "cm": mt.cm, "creare_tree_view": mt.creare_tree_view,
-             "calculate_rsp": mt.calculate_rsp, "plot_rp_sp_anova_p": mt.plot_rp_sp_anova_p, "mpl": mt.mpl}
+             "calculate_rsp": mt.calculate_rsp, "plot_rp_sp_anova_p": mt.plot_rp_sp_anova_p, "mpl": mt.mpl,
+             "build_interactions": mt.build_interactions}
     show, render, index_ne = ete3.TreeNode.show, ete3.TreeNode.render, pd.Index.__ne__
 
     class Stats(types.ModuleType):
@@ -296,6 +303,8 @@ def compatible():
 
     mt.stats, mt.cm, mt.mpl = Stats("stats"), Colormaps("cm"), Matplotlib("matplotlib")
     mt.creare_tree_view, mt.calculate_rsp, mt.plot_rp_sp_anova_p = tree_view, rsp, rp_sp_plot
+    if skip_interactions:
+        mt.build_interactions = lambda *args, **kwargs: None
     ete3.TreeNode.show = lambda self, *a, **k: None
     try:
         with matplotlib.rc_context():  # miMic sets fonts globally (mpl.rc); restore them afterwards

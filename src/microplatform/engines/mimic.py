@@ -367,6 +367,7 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
             "authors_plots": PLOT_CALL if drawn else not_drawn,
             "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
             "plot_seed": PLOT_SEED,
+            **({"authors_plots_skipped": SKIPPED_PLOTS} if drawn else {}),
             **({"apriori_species_row": SPECIES_ROW_RECORD} if gate_row_added else {}),
         },
     )
@@ -379,6 +380,8 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
 # the seed; the cladogram and the tables do not. tests/test_reproduction.py compares both figures byte for
 # byte with mimic_authors.run_bundle.
 PLOT_SEED = 42
+SKIPPED_PLOTS = ("plots/interaction.png (build_interactions): not computed, because no file of the platform shows it "
+                 "and it takes hours on a table with thousands of taxa; ADJUSTMENTS['no_interactions']")
 PLOT_CALL = ("mimic_da.apply_mimic(mode='plot') (seed 42): plot_rp_sp_anova_p -> plots/tax_vs_rp_sp_anova_p.png "
              "and calculate_all_imgs_tag_corr(mode='plot', colorful=True) -> creare_tree_view (ete3), unchanged, "
              "with engines/mimic_authors.ADJUSTMENTS; matplotlib draws without a screen (Agg)")
@@ -405,7 +408,7 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
     backend = plt.get_backend()
     plt.switch_backend("Agg")  # the authors' plot mode opens windows (plt.show); here it only saves files
     try:
-        with compatible() as seen, contextlib.chdir(work_dir), _quiet():
+        with compatible(skip_interactions=True) as seen, contextlib.chdir(work_dir), _quiet():
             random.seed(PLOT_SEED)
             np.random.seed(PLOT_SEED)
             apply_mimic(
