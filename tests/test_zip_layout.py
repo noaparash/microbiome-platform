@@ -105,7 +105,7 @@ def test_comparisons_have_readable_names_and_a_short_file(three):
     assert folders == ["1_A_vs_B_planned", "2_A_vs_C_after_overview"]
     for folder in folders:
         text = files[f"1_results/comparisons/{folder}/comparison.txt"].decode()
-        assert "Threshold: p <" in text and "Why this threshold:" in text and "A-priori test (miMic's gate)" in text
+        assert re.search(r"Threshold: p < 0\.\d{1,4}\.", text) and "Why this threshold:" in text and "A-priori test (miMic's gate)" in text
         assert "Taxa found by miMic's tree test" in text
         assert f"1_results/comparisons/{folder}/mimic_cladogram.png" in files
     assert "9_more/1_results/comparisons/1_A_vs_B_planned/apriori_test.csv" in files  # the gate table is in 9_more
@@ -164,6 +164,9 @@ def test_the_readme_describes_exactly_the_folders_there_are(three):
     top = {d for d in directories if "/" not in d}
     assert top <= listed  # every top-level folder is described
     assert {"1_results/comparisons/1_A_vs_B_planned", "1_results/comparisons/2_A_vs_C_after_overview"} <= listed
+    order = re.findall(r"^ {2}(\S+)/\s", text, flags=re.M)
+    assert order.index("1_results/pairs_overview") < order.index("1_results/comparisons")  # reading order
+    assert order.index("1_results/comparisons/1_A_vs_B_planned") == order.index("1_results/comparisons") + 1
     assert "Unzip the whole download" in text and "report.html" in text and "9_more/plotly.min.js" in text
     assert "9_more/FIGURES.txt" in text
 

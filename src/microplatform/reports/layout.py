@@ -228,7 +228,7 @@ def gate_line(run: Run, number: int, index: int, saved: dict | None) -> str:
     if not path.exists():
         return "A-priori test (miMic's gate): no result."
     table = pd.read_csv(path)
-    passed = [str(v) for v in table.loc[table["significant"].astype(bool), "level"]]
+    passed = [str(v).lower() for v in table.loc[table["significant"].astype(bool), "level"]]
     start = str(((saved or {}).get("record") or {}).get("post_hoc_start", ""))
     if not passed:
         return ("A-priori test (miMic's gate): did not pass at any taxonomic level, so miMic's tree test did not "
@@ -247,7 +247,7 @@ def comparison_text(run: Run, entry: dict, index: int, folder: str) -> str:
             else "chosen after the overview was shown")
     lines = [f"{a} vs {b}", "=" * len(f"{a} vs {b}"), "",
              f"Comparison: {when} (round {entry['round']}).",
-             f"Threshold: p < {entry['threshold']!r}.", f"Why this threshold: {entry['threshold_reason']}",
+             f"Threshold: p < {entry['threshold']:.3g}.", f"Why this threshold: {entry['threshold_reason']}",
              f"Round status: {entry['status']}."]
     base = run.rounds_dir / str(entry["round"]) / str(index)
     saved = None

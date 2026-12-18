@@ -152,7 +152,7 @@ def describe_folders(layout: Layout, with_report: bool = True) -> str:
     present = layout.folders
     lines = []
     for path in sorted({f for f in present if f.count("/") <= 1} | {f for f in present if f.startswith(f"{MAIN['findings']}/{COMPARISONS}/")},
-                       key=_order):
+                       key=_order):  # a folder is followed by its own folders
         text = FOLDER_TEXT.get(path)
         if text is None and path.startswith(f"{MAIN['findings']}/{COMPARISONS}/"):
             text = "this comparison: its tree, tables and comparison.txt"
@@ -165,8 +165,9 @@ def describe_folders(layout: Layout, with_report: bool = True) -> str:
     return "\n".join(lines) + "\n"
 
 
-def _order(path: str) -> tuple:
-    return (path.split("/")[0], path.count("/"), path)
+def _order(path: str) -> str:
+    """Reading order: the pair chart before the comparisons, each folder followed by what is inside it."""
+    return path.replace("/comparisons", "/~comparisons")
 
 
 def figure_notes(run: Run, layout: Layout) -> str:
