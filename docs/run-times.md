@@ -70,3 +70,17 @@ matter are the lab server's, to be measured after deployment.
 | iMic | cached (0 s) | **> 60 min** (stopped) | **> 60 min** | at least 2.36 GB |
 | GIMIC | cached (0 s) | **> 60 min** (stopped) | **> 60 min** | at least 7.69 GB |
 | LOCATE | 21.8 min | 7.9 min | 29.7 min | 2.19 GB |
+
+## miMic by table size (two groups)
+
+Tables made from the FRANZOSA data (Crohn's disease against controls, 144 samples), keeping the most prevalent
+taxa. The whole analysis through the package, preprocessing included, on one shared server (measured once each,
+December 2026). The full table (about 56,000 taxa, 220 samples, three groups) took hours: its overview of the three
+pairs about 35 minutes, miMic's test about 57 minutes, in earlier measurements. Times grow faster than the number
+of taxa, which is why the platform warns before miMic runs on a table with 10,000 or more bacteria.
+
+| Taxa in the table | Minutes | Peak memory |
+|---|---|---|
+| 1,000 | 1.8 | 1.4 GB |
+| 3,000 | 5.7 | 1.7 GB |
+| 8,000 | 22.6 | 2.4 GB |

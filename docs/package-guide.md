@@ -89,6 +89,17 @@ Tasks (`goal`): `"preprocess"` (MIPMLP only), `"differ"` (miMic), `"predict"`
 (iMic), `"group"` (GIMIC) and `"metabolites"` (LOCATE). `mp.GOALS` lists them
 with what each needs.
 
+**miMic with three or more groups** (see the user guide): `mp.analyze(..., "differ")` first gives the overview of
+every pair. Plan one comparison before the overview with
+`options={"planned": [{"side_a": ["B", "C"], "side_b": ["A"]}]}`. Choose pairs afterwards, on the finished run, with
+`workflows.run_goal(view.run, "differ", choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}]})`: they are
+tested at the stricter level, each pair once, and the run's overview is not touched. Each comparison is
+a folder `rounds/<n>/<i>/` of the run, laid out like a run of its own.
+
+**Very large tables.** For miMic on a table with thousands of bacteria `mp.analyze` warns first
+(a `UserWarning` with the number of bacteria and a hint: a higher `taxonomy_level` leaves fewer). The package runs
+in your session until it finishes; the website runs the same analysis in the background.
+
 ## Public API and stability
 
 Everything in `microplatform.__all__` is the public API. The website's

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
+import warnings
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
@@ -55,7 +56,8 @@ from microplatform.engines.base import progress_to
 from microplatform.examples import EXAMPLE_COUNTS, EXAMPLE_TAGS
 from microplatform.reports import composition, figures, overview
 from microplatform.reports.bundle import build_bundle
-from microplatform.router.goals import GoalOption, Recommendation, get_goal, goal_options, recommend
+from microplatform.router.goals import (GoalOption, Recommendation, get_goal, goal_options, large_table_caution,
+                                        recommend)
 
 TABLE_PREVIEW_ROWS = 15  # rows of each result table shown on the page; the CSV has all
 
@@ -322,7 +324,12 @@ def analyze(
         set_preprocessing(run, preprocessing)
     if taxonomy_level is not None:
         set_taxonomy_level(run, taxonomy_level)
-    run_goal(run, goal or describe(run).default_goal, Path(cache_dir) if cache_dir else None, options)
+    view = describe(run)
+    chosen = goal or view.default_goal
+    caution = large_table_caution(chosen, view.profile.n_taxa, background=False)
+    if caution:  # the website shows this before Run; the package says it when it starts
+        warnings.warn(caution, UserWarning, stacklevel=2)
+    run_goal(run, chosen, Path(cache_dir) if cache_dir else None, options)
     return describe(run)
 
 
@@ -360,7 +367,7 @@ def describe(run: runs.Run) -> RunView:
     metabolite_profile = _profile_metabolites(run, profile.sample_ids, issues)
     if metabolite_profile is not None and metabolite_profile.ok:
         available.add("metabolites")
-    options = goal_options(frozenset(available), label_profile.kind if usable_labels else None)
+    options = goal_options(frozenset(available), label_profile.kind if usable_labels else None, profile.n_taxa)
     meta = run.meta()
     mode = preprocessing_mode(meta, profile)
     if mode == "as_is":

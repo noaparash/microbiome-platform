@@ -343,6 +343,7 @@ main:focus { outline: none; } /* focused only as the skip link's target */
 .goal-meta { display: grid; justify-items: end; text-align: right; }
 .goal-tool { font-size: 0.8rem; font-weight: 700; color: var(--accent-ink); }
 .goal-reason { font-size: 0.8rem; color: var(--muted); }
+.goal-caution { grid-column: 1 / -1; margin: 0.4rem 0 0; padding: 0.5rem 0.75rem; font-size: 0.9rem; border-left: 4px solid var(--warning); background: var(--warning-soft); border-radius: 6px; }
 .settings-note { font-size: 0.9rem; }
 .level-choice { margin: 1rem 0 0.5rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; }
 .level-choice select { font: inherit; padding: 0.35rem 0.5rem; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); color: inherit; max-width: 100%; }

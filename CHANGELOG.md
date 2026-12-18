@@ -8,6 +8,15 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Added
+- A warning before miMic runs on a table with very many bacteria (10,000 or more columns). The Plan step shows it
+  in the miMic card, before Run: how many bacteria the table has, that the analysis can take a long time (in our
+  tests 8,000 bacteria took about 23 minutes and about 56,000 took hours), that it runs in the background so the page
+  can be closed and opened again later, and that a higher taxonomy level leaves fewer bacteria. `mp.analyze` gives the
+  same warning (a `UserWarning`, saying that it runs in the session). Nothing else about the run changes. Only miMic
+  has a threshold so far. `GoalOption.caution`, `router.goals.large_table_caution` and `LARGE_TABLE_TAXA` are
+  internal. The measurements are in `docs/run-times.md`.
+
 ### Performance
 - miMic no longer computes its interaction network (`build_interactions`, which only writes `plots/interaction.png`).
   No page, download or table of the platform uses that file, and the authors' code goes through every pair of the taxa

@@ -62,10 +62,66 @@ species for only some taxa, "species" groups the rest at their deepest named ran
 | Task | Tool | Files |
 |---|---|---|
 | Just preprocess | MIPMLP | counts table |
-| Find bacteria that differ between groups | miMic | counts + labels (two groups, or a continuous label) |
+| Find bacteria that differ between groups | miMic | counts + labels (two groups, three or more groups, or a continuous label) |
 | Predict the outcome | iMic | counts + labels (two groups) |
 | See how samples group | GIMIC | counts (labels optional, for colouring) |
 | Link bacteria to metabolites | LOCATE | counts + metabolite table (at least 20 samples in both) |
+
+## Three or more groups with miMic
+
+miMic was written for two groups or a continuous label. With three or more groups the platform runs
+**miMic itself, unchanged, on the pairs of groups you compare**, and adds an overview of every pair
+around it. This part is a platform extension, and the page says so. It works in two stages.
+
+**Stage 1: the overview of every pair.** When you run "Find bacteria that differ" on labels with three
+or more groups, the platform first compares every pair of groups at every taxonomy level, from phylum
+to species, and at miMic's leaves. For each pair and level it counts the taxa that differ (a plain
+per-level Mann-Whitney test, with the Benjamini-Hochberg false-discovery correction applied inside that pair and that level) and shows
+the counts as one chart per level, with the numbers as a table. This is a **map of where to look**. It is
+not miMic's result: it does not include miMic's a-priori (gate) test or its tree test. The chart for the leaves
+uses miMic's own leaf test, so it is the closest to what miMic would report.
+
+**Stage 2: miMic on the comparisons.** miMic runs only on comparisons, and there are two ways to make one:
+
+- **Plan one before you start** (optional, under "Plan a comparison" in the Plan step). Put one or more groups
+  on each side (for example B + C against A), or leave both sides empty. Because you declared it before
+  seeing any result, it is tested at **p < 0.05**. The page records when you declared it, and only a
+  comparison declared before the first overview is accepted as planned.
+- **Choose pairs after you see the overview.** Tick the pairs you want and press the button under the chart. A pair
+  chosen after seeing the chart is tested at a stricter level: **0.05 × (pairs chosen together ÷ all pairs)**.
+  With three groups there are three pairs, so one chosen pair is tested at p < 0.0167 and all three together at
+  p < 0.05. This controls the average rate of false findings over the comparisons you chose (the
+  approach of Benjamini and Bogomolov for results selected after looking at the data), not the chance of
+  any single false finding. **Each pair is compared once**: choosing it again, or choosing it after it was
+  planned, is not offered, because a second look at the same pair with a looser level would defeat the purpose.
+
+Every comparison is one run of miMic with its own page section: its level and the reason for it, the
+cladogram (tree), the table of taxa found by miMic's tree test, and the taxa found only by the leaf test (shown
+separately and not counted as miMic's result). In the tree, **blue means higher in side A and red higher in
+side B**; circles without a name are taxa at higher levels on the path to a taxon that was found. If miMic's
+a-priori (gate) test does not pass for a comparison, its tree test does not run (the table is empty) but the leaf test
+does, and the tree still shows those leaves; the page and `comparison.txt` say which happened.
+
+Running the analysis again keeps what you declared and compared (the page keeps a history), so a
+comparison cannot be "re-planned" after the overview was shown. A comparison that failed part-way can be chosen again
+if no result was saved for it. Replacing the labels file of an existing analysis does not reset that history:
+to start over, upload the data again as a new analysis.
+
+**Long tables.** miMic tests every bacterium, then draws its tree and runs its RP/SP check, so the time grows quickly with the
+number of bacteria. For a table with very many bacteria the Plan step says so before you press Run (in the
+package, `mp.analyze` gives the same warning). The analysis runs in the background: you can close the page and
+come back to the same address later. A higher taxonomy level leaves fewer bacteria and makes the analysis shorter.
+
+**In the download.** The ZIP has a folder per comparison with a short `comparison.txt` (the threshold and why,
+the result of the gate test, and the counts), and the overview's charts and tables in `1_results/pairs_overview` (`counts_per_pair`, `taxa_per_pair`, and
+`kruskal_wallis`: a Kruskal-Wallis test over all the groups for each taxon).
+
+**For a methods section** (adapt as needed): "Differences between groups were tested with miMic (Shtossel et al.,
+Genome Biol 2024), run unchanged on each comparison. With three or more groups, every pair of groups was first
+compared at each taxonomic level with the Mann-Whitney test, with Benjamini-Hochberg correction (Benjamini and
+Hochberg, J R Stat Soc B 1995) applied within each pair and level; this overview was used only to choose
+comparisons. Comparisons declared before the overview was seen were tested at p < 0.05; pairs chosen after it
+were tested at 0.05 x k/m for k chosen pairs among m (Benjamini and Bogomolov, J R Stat Soc B 2014)."
 
 ## File formats
 
