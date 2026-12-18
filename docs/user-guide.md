@@ -173,9 +173,11 @@ Templates of all three are on the website (in every error message, and under
 - **Figures**: each as PNG, SVG (with editable text) and an interactive HTML
   file that works offline, each with a CSV of the exact data plotted.
 - **"Download everything"**: one ZIP. Open **`report.html`** first: one page, which works
-  offline, with every figure and its caption. Everything else is in the `data/` folder: the
-  figures in four formats, the result tables, your input files, and the reproducibility
-  record (every setting and version) with a README.
+  offline, with every figure and its caption. Then read **`README.txt`**, which says what is in
+  each folder. The folders `1_results`, `2_data_quality` and `3_description` hold one PNG per figure
+  and the main tables. `9_more` holds the rest: the SVG, the interactive pages (unzip the download
+  before opening them), the CSV behind each figure, your input files, and the reproducibility
+  record (every setting and version).
 - **A data overview**, the same for every task, at the end of the results. It
   holds the standard figures that describe a microbiome dataset. They are
   **mostly descriptive**. When your samples form groups (a labels file with

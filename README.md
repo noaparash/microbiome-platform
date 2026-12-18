@@ -132,7 +132,7 @@ your data ──▶ Profiler ──▶ Router ──▶  Engine (iMic · miMic �
 
 Every analysis returns a tidy results bundle — shown on the website and downloadable as a single ZIP. It's made to be understood even if you've never used these tools before.
 
-**The figures.** Each figure comes four ways: a **PNG** to look at or drop into a slide, an editable **SVG**, an **interactive HTML** version (opens in any browser, works offline), and the **CSV** of the exact numbers behind it. You get:
+**The figures.** Each figure comes four ways: a **PNG** to look at or drop into a slide (in the main folders), and, in `9_more`, an editable **SVG**, an **interactive HTML** version (unzip first; it opens in any browser) and the **CSV** of the exact numbers behind it. You get:
 
 - **The tool's findings** — for example, miMic's *"which bacteria differ between the groups"*: a bar chart where each bar is a bacterium, coloured by the group it's higher in, so the result is clear at a glance.
 - **A friendly overview of your data itself:**
@@ -144,11 +144,13 @@ Every figure carries a one-line caption saying what it shows and how to read it.
 
 **And everything needed to trust and reproduce a run:**
 - The **result tables** and the **cleaned (processed) table**, as CSV.
-- **`data/run_info/record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
-- **`data/run_info/README.txt`** — a plain-language summary of what was found.
+- **`9_more/run_info/record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
+- **`README.txt`** — a plain-language summary of what was found and what is in each folder.
 
-**Open `report.html` first.** The ZIP's top level is that one file: every figure with its caption and
-method details, in reading order, in a single page that works offline. Everything else is in `data/`.
+**Open `report.html` first, then `README.txt`.** The ZIP's top level is those two files and four folders
+(`1_results`, `2_data_quality`, `3_description`, `9_more`). `report.html` shows every figure with its caption and
+method details, in reading order, in a single page that works offline. The main folders hold the PNGs and the main
+tables; everything else is in `9_more`.
 
 ---
 

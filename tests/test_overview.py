@@ -367,9 +367,10 @@ def test_every_analysis_gets_the_overview_and_the_zip_has_it(finished_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(finished_run))) as zf:
         names = set(zf.namelist())
         for name in FIGURE_NAMES:
-            assert {f"data/3_descriptive_overview/{name}.{fmt}" for fmt in FORMATS} <= names
-        readme = zf.read("data/run_info/README.txt").decode()
-        assert "descriptive" in readme and "NOT the analysis result" in readme and "Exploratory" in readme
+            where = f"3_description/{name}/1_phylum" if name.startswith("composition_") else f"3_description/{name}"
+            assert {f"{where}.png", *(f"9_more/{where}.{fmt}" for fmt in FORMATS if fmt != "png")} <= names
+        readme = zf.read("README.txt").decode()
+        assert "descriptive" in readme and "not the analysis result" in readme and "exploratory" in readme
 
 
 def test_the_results_page_shows_the_overview_as_descriptive(tmp_path):
@@ -381,7 +382,7 @@ def test_the_results_page_shows_the_overview_as_descriptive(tmp_path):
     page = client.post(f"{url}/run", data={"goal": "preprocess"}, follow_redirects=True).get_data(as_text=True)
     section = page.split('<section class="data-overview section-break" aria-labelledby="overview-heading">', 1)[1]
     section = section.split("</section>", 1)[0]
-    assert '<h3 id="overview-heading">Descriptive overview of your data' in section
+    assert '<h3 id="overview-heading">Description of your data' in section
     assert "(not the analysis result)" in section
     assert "Mostly descriptive." in section and "<strong>exploratory</strong>" in section
     assert 'class="figure figure-wide"' in section and "Composition of each sample (species)" in section

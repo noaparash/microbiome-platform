@@ -31,7 +31,7 @@ COMPOSITION_DEFAULT = "phylum"  # the rank shown when the run's own level was no
 FONT_FILES = (("Sora", "normal", "sora-latin-wght-normal.woff2"), ("Mulish", "normal", "mulish-latin-wght-normal.woff2"),
               ("Mulish", "italic", "mulish-latin-wght-italic.woff2"))
 STATIC = Path(__file__).resolve().parent.parent / "web" / "static"
-SECTIONS = (("findings", "1 · Result"), ("quality", "2 · Data quality"), ("overview", "3 · Descriptive overview"))
+SECTIONS = (("findings", "1 · Result"), ("quality", "2 · Data quality"), ("overview", "3 · Description of your data"))
 TABLE_ROWS = 50  # taxa of one comparison listed in the report; the CSV has them all
 COMPARISONS_HEADING = "Comparisons between groups"
 NOT_FINISHED = "This comparison had not finished when the download was made."
@@ -43,19 +43,22 @@ OVERVIEW_NOTE = ("Mostly descriptive. These figures show what your data looks li
                  "not the analysis result. Where a figure carries group tests they are exploratory.")
 
 
-def build_report(run: Run, data_folder: str = "data") -> str:
-    """The run's report as one HTML document (a string). ``data_folder``: where the ZIP keeps the files."""
+def build_report(run: Run, layout=None) -> str:
+    """The run's report as one HTML document (a string). ``layout``: where the ZIP keeps the files."""
+    from microplatform.reports.layout import Layout
+
+    layout = layout or Layout.build(run)
     meta, record, engine = run.meta(), run.record() or {}, run.engine_record()
     manifest = load_manifest(run.figures_dir)
     by_section = {key: [f for f in manifest if f.section == key] for key, _ in SECTIONS}
     body = [_header(run, meta, record, engine), _findings(engine)]
-    comparisons = _comparisons(run, engine, data_folder)  # "" unless the run compared three or more groups
+    comparisons = _comparisons(run, engine, layout)  # "" unless the run compared three or more groups
     for key, heading in SECTIONS:
         body.append(_section(run, key, heading, by_section[key], _default_level(meta, record, by_section["overview"])))
         if key == "findings":
             body.append(comparisons)
     style = STYLE + (COMPARISONS_STYLE if comparisons else "")
-    body.append(_footer(engine, record, data_folder))
+    body.append(_footer(engine, record))
     title = f"Results report: {meta.get('counts_name', run.id)}"
     return (f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
@@ -157,7 +160,7 @@ def _figure(run: Run, fig: ExportedFigure) -> str:
             f"{image}<figcaption>{_e(fig.caption)}</figcaption>{details}</figure>\n")
 
 
-def _comparisons(run: Run, engine: dict | None, data_folder: str) -> str:
+def _comparisons(run: Run, engine: dict | None, layout) -> str:
     """One card per comparison of an analysis with three or more groups, in the screen's words
     (``groups_view``): its level and why, what miMic found, its tree and the main table. The other figures and
     the full tables are linked in the download."""
@@ -172,11 +175,11 @@ def _comparisons(run: Run, engine: dict | None, data_folder: str) -> str:
         out.append(f"<p class=\"note\">{_e(CHOSEN_LEVEL_NOTE.format(total=groups.total_pairs))}</p>\n")
     for round_ in groups.rounds:
         for c in round_.comparisons:
-            out.append(_comparison(run, groups, round_, c, f"{data_folder}/rounds/{c.round}/{c.index}"))
+            out.append(_comparison(run, groups, round_, c, layout))
     return "".join(out)
 
 
-def _comparison(run: Run, groups, round_, c, folder: str) -> str:
+def _comparison(run: Run, groups, round_, c, layout) -> str:
     out = [f"<article class=\"cmp\"><div class=\"fig-head\"><h3>{_e(c.title)}</h3>"
            f"<span class=\"badge descriptive\">{_e(round_.title)}: {_e(round_.status_text)}</span></div>",
            f"<p class=\"level\">Tested at p &lt; {_e(round_.level_text)} <span>({_e(round_.reason)})</span>.</p>"]
@@ -198,14 +201,14 @@ def _comparison(run: Run, groups, round_, c, folder: str) -> str:
                    f"loading=\"lazy\"><figcaption>{_e(tree.caption)}</figcaption></figure>")
     else:
         out.append(f"<p class=\"note\">{_e(c.figure_note or 'miMic drew no tree for this comparison.')}</p>")
-    out.append(_comparison_tables(run, c, folder))
+    out.append(_comparison_tables(run, c, layout))
     if c.pairwise is not None:
         out.append("<h4>The pairs behind this comparison, from the overview (leaf test)</h4>"
                    + _table(c.pairwise))
     return "".join(out) + "</article>\n"
 
 
-def _comparison_tables(run: Run, c, folder: str) -> str:
+def _comparison_tables(run: Run, c, layout) -> str:
     """miMic's own result; the leaf-test-only table takes its place when the tree test found nothing."""
     headings = {name: heading for name, heading, _, _ in c.tables}
     totals = {name: total for name, _, _, total in c.tables}
@@ -219,10 +222,13 @@ def _comparison_tables(run: Run, c, folder: str) -> str:
             columns={"name": "taxon", "p": "p-value", "found_by": "found by"})
         more = f", the {TABLE_ROWS} with the smallest p-values shown" if totals[shown] > TABLE_ROWS else ""
         out.append(f"<h4>{_e(headings[shown])} ({totals[shown]:,}{more})</h4>" + _table(table))
-    links = " · ".join(f"<a href=\"{_e(folder)}/tables/{_e(n)}.csv\">{_e(n.replace('_', ' '))}</a>"
-                       for n in c.table_names)
-    out.append(f"<p class=\"note\">Full tables (CSV): {links}. The other figures of this comparison are in "
-               f"<code>{_e(folder)}/figures/</code>. These links work when the download is unzipped.</p>")
+    base = run.rounds_dir / str(c.round) / str(c.index) / "tables"
+    links = " · ".join(f"<a href=\"{_e(layout.dest(base / (n + '.csv')))}\">{_e(n.replace('_', ' '))}</a>"
+                       for n in c.table_names if layout.dest(base / (n + ".csv")))
+    more = layout.more(layout.comparison_dir(c.round, c.index))
+    out.append(f"<p class=\"note\">Full tables (CSV): {links}. The other files of this comparison (SVG, the "
+               f"interactive pages and the data behind each figure) are in <code>{_e(more)}/</code>. These links "
+               "work when the download is unzipped.</p>")
     return "".join(out)
 
 
@@ -233,13 +239,13 @@ def _table(table: pd.DataFrame) -> str:
     return f"<div class=\"scroll\"><table><thead><tr>{head}</tr></thead><tbody>{rows}</tbody></table></div>"
 
 
-def _footer(engine: dict | None, record: dict, data_folder: str) -> str:
+def _footer(engine: dict | None, record: dict) -> str:
     used = ([] if record.get("skipped") else ["MIPMLP"]) + ([engine["tool"]] if engine and engine["tool"] != "MIPMLP" else [])
     cites = "".join(f"<li><b>{_e(n)}</b>: {_e(get_tool(n).paper.citation)}</li>" for n in used)
-    return ("<footer><p><b>Also in this download</b>, in the <code>" + _e(data_folder) + "/</code> folder: every figure as "
-            "PNG, editable SVG, an interactive HTML version (hover for values; opens offline) and the CSV of its exact "
-            "numbers; the result tables and the processed table; your uploaded files; and the record of every setting "
-            "and version used, to reproduce the run.</p>"
+    return ("<footer><p><b>Also in this download</b>, in the <code>9_more/</code> folder: every figure as "
+            "editable SVG, an interactive HTML version (hover for values; unzip the download first) and the CSV of its "
+            "exact numbers; your uploaded files; and the record of every setting and version used, to reproduce "
+            "the run. <code>README.txt</code> lists every folder.</p>"
             + (f"<p>Please cite:</p><ul>{cites}</ul>" if cites else "") + "</footer>\n")
 
 

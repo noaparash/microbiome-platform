@@ -119,13 +119,12 @@ def test_results_zip_has_the_mimic_tables_and_citation(numeric_run):
 
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(numeric_run))) as zf:
         names = set(zf.namelist())
-        readme = zf.read("data/run_info/README.txt").decode()
-    assert {"report.html", "data/tables/significant_taxa.csv", "data/tables/apriori_test.csv", "data/run_info/analysis.json",
-            "data/1_result/mimic_significant_taxa.svg", "data/1_result/mimic_rp_sp.csv",
-            "data/1_result/mimic_rp_sp.png", "data/1_result/mimic_rp_sp.svg",
-            "data/1_result/mimic_rp_sp_original.png"} <= names
-    first = sorted(n for n in names if n.startswith("data/1_result/") or n.startswith("data/2_") or n.startswith("data/3_"))[0]
-    assert first.startswith("data/1_result/")  # the result comes first, the descriptive overview last
+        readme = zf.read("README.txt").decode()
+    assert {"report.html", "1_results/significant_taxa.csv", "9_more/1_results/apriori_test.csv",
+            "9_more/run_info/analysis.json", "9_more/1_results/mimic_significant_taxa.svg",
+            "9_more/1_results/mimic_rp_sp.csv", "1_results/mimic_rp_sp.png", "9_more/1_results/mimic_rp_sp.svg",
+            "9_more/1_results/mimic_rp_sp_original.png"} <= names
+    assert "1_results/mimic_significant_taxa.png" in names and not any(n.endswith(".svg") for n in names if not n.startswith("9_more/"))
     assert get_tool("miMic").paper.citation in readme and get_tool("MIPMLP").paper.citation in readme
     assert "Findings" in readme and "taxa are significant" in readme
 

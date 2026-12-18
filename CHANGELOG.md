@@ -34,6 +34,22 @@ All notable changes to `microplatform`. The format follows
   without that column. Runs on the authors' example are unchanged.
 
 ### Changed
+- The results ZIP is reorganised (the website and the files it keeps are unchanged). The top level is only
+  `report.html`, `README.txt` and the folders `1_results`, `2_data_quality`, `3_description` and `9_more`; there is
+  no `data/` folder. The main folders hold one PNG per figure and the main tables. The SVG, the interactive HTML,
+  the CSV behind each figure, the inputs, the processed table (up front, in `1_results`, when preprocessing is the
+  whole analysis), `FIGURES.txt`, `run_info/` and the miMic gate table (`apriori_test.csv`) are in `9_more`, in the
+  same order. Figures drawn at several taxonomy levels have a folder of their own, numbered in tree order
+  (`1_phylum` … `6_species`, `7_leaves`). Each comparison of three or more groups has a readable folder
+  (`2_A_vs_C_after_overview`) with a `comparison.txt` (threshold, reason, the gate's result, counts); the pair chart
+  is `pairs_overview` and its tables are `counts_per_pair`, `taxa_per_pair` and `kruskal_wallis` (were
+  `overview_counts`, `overview_pairs`, `overview_nodes`). `COMPARISONS.txt` and `REPORT_NOT_BUILT.txt` are gone (the
+  README says it when the report could not be built). One copy of plotly (`9_more/plotly.min.js`) serves every
+  interactive page, which cuts a 3-group ZIP from about 54 MB to about 14 MB; unzip before opening the pages. If the
+  shared copy is missing, a page loads the same plotly version from the internet. Scripts that read `data/…` need
+  the new paths. A test checks that every file of a run is in the ZIP exactly once and that the README matches.
+- "Descriptive overview of your data" is now "Description of your data" on the website and in the report, like the
+  `3_description` folder.
 - miMic with three or more groups: the comparison planned before the run is stored like every comparison chosen
   later (`rounds/0/round.json` and `rounds/0/1/` with tables, figures and `engine.json`), and its entry lists its
   `pairs`. Two-group and continuous runs are unchanged.

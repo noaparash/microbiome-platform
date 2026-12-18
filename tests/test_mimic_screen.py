@@ -200,11 +200,13 @@ def test_the_zip_holds_every_comparison_with_its_level_and_reason(client, planne
     url, _, run = planned
     with zipfile.ZipFile(io.BytesIO(client.get(f"{url}/bundle").data)) as bundle:
         names = set(bundle.namelist())
-        listed = bundle.read("data/rounds/COMPARISONS.txt").decode()
-    assert {"data/rounds/0/round.json", "data/rounds/0/1/engine.json", "data/rounds/0/1/figures/mimic_cladogram.svg",
-            "data/rounds/0/1/tables/significant_taxa.csv"} <= names
+        listed = bundle.read("1_results/comparisons/1_B+C_vs_A_planned/comparison.txt").decode()
+    folder = "1_results/comparisons/1_B+C_vs_A_planned"
+    assert {f"9_more/1_results/comparisons/round_0.json", f"9_more/{folder}/engine.json", f"9_more/{folder}/mimic_cladogram.svg",
+            f"{folder}/mimic_cladogram.png", f"{folder}/significant_taxa.csv", f"{folder}/comparison.txt"} <= names
     assert not [n for n in names if n.endswith((".lock", "figures.json"))]
-    assert "rounds/0/: B + C vs A, p < 0.05 (planned before the overview); round done, results in 1/" in listed
+    assert "B + C vs A" in listed and "Threshold: p < 0.05" in listed and "planned before the overview" in listed
+    assert "A-priori test (miMic's gate)" in listed
 
 
 def test_choosing_a_pair_adds_a_round_and_marks_the_pair(client, app, example):
@@ -297,16 +299,14 @@ def test_the_report_shows_the_planned_comparison_with_its_level_tree_and_tables(
     assert "Blue: higher in B + C" in card and "Red: higher in A" in card
     assert 'src="data:image/png;base64,' in card and "miMic&#x27;s cladogram" in card
     assert "Taxa found by miMic&#x27;s tree test" in card and "<td>" in card
-    assert 'href="data/rounds/0/1/tables/significant_taxa.csv"' in card
+    assert 'href="1_results/comparisons/1_B+C_vs_A_planned/significant_taxa.csv"' in card
     assert "The pairs behind this comparison" in card
     # no comparison was chosen afterwards, so the stricter level is not explained
     assert "stricter level" not in text
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(run))) as bundle:
         names, in_zip = set(bundle.namelist()), bundle.read("report.html").decode()
-        listed = bundle.read("data/rounds/COMPARISONS.txt").decode()
-    links = re.findall(r'href="(data/[^"]+)"', in_zip)
+    links = re.findall(r'href="((?:1_results|9_more)/[^"]+)"', in_zip)
     assert links and set(links) <= names
-    assert "report.html shows" in listed
 
 
 def test_the_report_says_the_stricter_level_in_the_screens_words(client, app, example):

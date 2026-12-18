@@ -177,11 +177,14 @@ def test_figure_files_cannot_escape_the_run(finished_run):
 def test_bundle_has_everything(finished_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(finished_run))) as zf:
         names = set(zf.namelist())
-        assert {"report.html", "data/run_info/README.txt", "data/run_info/record.json", "data/tables/processed_table.csv",
-                "data/inputs/counts.csv", "data/inputs/labels.csv"} <= names
-        assert {f"data/2_data_quality/reads_per_sample.{fmt}" for fmt in FORMATS} <= names
-        for fig in ("taxa_prevalence", "composition_bars", "beta_pcoa"):
-            assert {f"data/3_descriptive_overview/{fig}.{fmt}" for fmt in FORMATS} <= names
-        assert not any(n.endswith(".json") and n.startswith("data/") and "/run_info/" not in n for n in names)
-        assert json.loads(zf.read("data/run_info/record.json"))["tool"] == "MIPMLP"
-        assert finished_run.id in zf.read("data/run_info/README.txt").decode()
+        assert {"report.html", "README.txt", "9_more/run_info/record.json", "1_results/processed_table.csv",
+                "9_more/inputs/counts.csv", "9_more/inputs/labels.csv"} <= names
+        assert "2_data_quality/reads_per_sample.png" in names  # the main folders hold the PNG
+        assert {f"9_more/2_data_quality/reads_per_sample.{fmt}" for fmt in FORMATS if fmt != "png"} <= names
+        for fig in ("taxa_prevalence", "beta_pcoa"):
+            assert f"3_description/{fig}.png" in names
+            assert {f"9_more/3_description/{fig}.{fmt}" for fmt in FORMATS if fmt != "png"} <= names
+        assert "3_description/composition_bars/1_phylum.png" in names
+        assert not any(n.endswith(".json") and not n.startswith("9_more/run_info/") for n in names)
+        assert json.loads(zf.read("9_more/run_info/record.json"))["tool"] == "MIPMLP"
+        assert finished_run.id in zf.read("README.txt").decode()
