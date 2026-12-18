@@ -47,21 +47,17 @@ def interaction_files(run) -> list[Path]:
     return sorted(run.path.rglob("interaction.png"))
 
 
-def run_three(upload, choices, root, monkeypatch):
-    """(a run without the network, the same run again, the same run with the network): the same data and
-    settings, in this one process. The second run shows what two identical runs already differ in."""
-    runs = []
-    for name in ("skip", "again"):
-        run = upload(root / name)
-        jobs.submit(run, "differ", choices=choices)
-        jobs.run_now(run, root / "cache")
-        runs.append(run)
+def run_both(upload, choices, root, monkeypatch):
+    """(a run without the network, the same run with it): the same data and settings, in this one process."""
+    skipped = upload(root / "skip")
+    jobs.submit(skipped, "differ", choices=choices)
+    jobs.run_now(skipped, root / "cache")
     real = mimic_authors.compatible
     monkeypatch.setattr(mimic_authors, "compatible", lambda skip_interactions=False: real(skip_interactions=False))
-    run = upload(root / "full")
-    jobs.submit(run, "differ", choices=choices)
-    jobs.run_now(run, root / "cache")
-    return runs[0], runs[1], run
+    full = upload(root / "full")
+    jobs.submit(full, "differ", choices=choices)
+    jobs.run_now(full, root / "cache")
+    return skipped, full
 
 
 # What miMic produced, as opposed to the platform's own drawings (whose SVG/HTML carry a different random
@@ -71,27 +67,24 @@ def is_miMic_output(name: str) -> bool:
             or "mimic_cladogram" in name or "mimic_rp_sp_original" in name)
 
 
-def differences(first: dict, second: dict) -> set[str]:
-    assert first.keys() == second.keys()
-    return {k for k in first if first[k] != second[k]}
-
-
-def check(skipped, again, full):
-    a, b, c = snapshot(skipped), snapshot(again), snapshot(full)
-    noise = differences(a, b)  # what two identical runs differ in anyway
-    changed = differences(a, c)
-    assert changed <= noise, sorted(changed - noise)
-    assert not [k for k in changed if is_miMic_output(k)], sorted(changed)
-    assert len([k for k in a if is_miMic_output(k)]) > 10  # something was compared
+def check(skipped, full):
+    """Every file miMic produced is byte-identical. (The platform's own drawings of the descriptive figures
+    carry a random element id and a random-permutation test, so they differ between any two runs; they are made
+    before miMic starts and the skip cannot reach them.)"""
+    a, b = snapshot(skipped), snapshot(full)
+    assert a.keys() == b.keys()
+    mimic = [k for k in a if is_miMic_output(k)]
+    assert len(mimic) > 10  # something was compared
+    assert [k for k in mimic if a[k] != b[k]] == []
 
 
 def test_two_groups_give_identical_results_without_the_network(tmp_path, monkeypatch):
     def upload(root):
         return workflows.start_example_run(root)
 
-    skipped, again, full = run_three(upload, {}, tmp_path, monkeypatch)
-    assert skipped.status == again.status == full.status == "done"
-    check(skipped, again, full)
+    skipped, full = run_both(upload, {}, tmp_path, monkeypatch)
+    assert skipped.status == full.status == "done"
+    check(skipped, full)
     assert any(k.startswith("figures/mimic_cladogram") for k in snapshot(skipped))
     record = json.loads((skipped.engine_file).read_text())["record"]
     assert "interaction.png" in record[SKIPPED]
@@ -106,8 +99,8 @@ def test_three_groups_give_identical_results_without_the_network(tmp_path, monke
         return workflows.start_run(root, sort_uploads(md.to_upload(counts, taxonomy, groups)))
 
     planned = {"planned": [{"side_a": ["A"], "side_b": ["B"]}]}
-    skipped, again, full = run_three(upload, planned, tmp_path, monkeypatch)
-    check(skipped, again, full)
+    skipped, full = run_both(upload, planned, tmp_path, monkeypatch)
+    check(skipped, full)
     assert any(k.startswith("rounds/0/1/figures/mimic_cladogram") for k in snapshot(skipped))
     assert interaction_files(skipped) == [] and len(interaction_files(full)) >= 1
 
