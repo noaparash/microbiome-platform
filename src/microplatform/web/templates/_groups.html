@@ -87,11 +87,13 @@
       {% for c in round.comparisons %}
         <div class="comparison" id="comparison-{{ c.round }}-{{ c.index }}" role="group" aria-labelledby="c-{{ c.round }}-{{ c.index }}">
           <h4 id="c-{{ c.round }}-{{ c.index }}">{{ c.title }}</h4>
+          {% if not c.tree_failed %}
           <p class="side-legend">
             <span>In the tree:</span>
             <span class="side"><span class="side-dot side-dot-a" aria-hidden="true"></span>Blue: higher in {{ c.name_a }}</span>
             <span class="side"><span class="side-dot side-dot-b" aria-hidden="true"></span>Red: higher in {{ c.name_b }}</span>
           </p>
+          {% endif %}
           {% if c.done %}
             <ul class="facts">{% for line in c.summary %}<li>{{ line }}</li>{% endfor %}</ul>
             {% if c.notes %}

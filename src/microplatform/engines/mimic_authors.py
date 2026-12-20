@@ -259,9 +259,11 @@ def compatible(skip_interactions: bool = False):
     def rp_sp_plot(df, mixed, save):
         seen["rp_sp_plotted"] = (df.copy(), mixed)
         out = saved["plot_rp_sp_anova_p"](df, mixed, save)
+        seen.setdefault("written", set()).add(f"{RP_SP_FIGURE}.png")  # written whole: a failure later keeps it
         # The figure miMic just saved as .png; no date and fixed element ids, so the same run gives the same file.
         with matplotlib.rc_context({"svg.hashsalt": RP_SP_FIGURE}):
             matplotlib.pyplot.gcf().savefig(f"{save}/{RP_SP_FIGURE}.svg", metadata={"Date": None})
+        seen["written"].add(f"{RP_SP_FIGURE}.svg")
         return out
 
     def old_truth(self, other):
@@ -281,6 +283,7 @@ def compatible(skip_interactions: bool = False):
             tree_style.arc_span = TREE_ARC_SPAN
         out = render(self, file_name, *args, tree_style=deepcopy(tree_style), **kwargs)
         stem, _, ext = str(file_name).rpartition(".")
+        seen.setdefault("written", set()).add(f"{Path(stem).name}.{ext}")
         for other in TREE_FORMATS:
             if other == ext:
                 continue
@@ -288,6 +291,7 @@ def compatible(skip_interactions: bool = False):
             # (73,630 px square on a 64-taxon tree). 180 mm at 300 dpi = the reference's 2,125 px.
             size = dict(w=TREE_PNG_MM, units="mm", dpi=TREE_PNG_DPI) if other == "png" else {}
             render(self, f"{stem}.{other}", *args, tree_style=deepcopy(tree_style), **{**kwargs, **size})
+            seen["written"].add(f"{Path(stem).name}.{other}")
         return out
 
     def tree_view(*args, **kwargs):

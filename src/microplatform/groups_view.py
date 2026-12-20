@@ -13,6 +13,7 @@ from dataclasses import dataclass, field
 import pandas as pd
 
 from microplatform import runs
+from microplatform.engines.mimic import TREE_NAME
 from microplatform.engines.mimic_contrast import ALPHA, Contrast
 from microplatform.engines.mimic_groups import LEAVES, LEVELS, MIN_PER_GROUP, compared_groups, group_name
 
@@ -76,6 +77,7 @@ class Comparison:
     table_names: list[str] = field(default_factory=list)
     pairwise: pd.DataFrame | None = None  # for a merged side: the overview's leaf counts of its pairs
     figure_note: str | None = None
+    tree_failed: bool = False  # miMic's drawing code failed, so there is no tree to explain
 
     @property
     def title(self) -> str:
@@ -226,6 +228,8 @@ def _comparison(run: runs.Run, entry: dict, index: int, pair: dict, counts: pd.D
     found.done = True
     found.summary, found.notes = saved["summary"], saved["notes"]
     found.figure_note = saved.get("figure_note")
+    failure = (saved.get("record") or {}).get("plot_failure") or {}
+    found.tree_failed = TREE_NAME in failure.get("not_drawn", ())
     found.figures = load_manifest(folder / "figures")
     found.table_names = saved["tables"]
     for name, heading in TREE_TABLES:

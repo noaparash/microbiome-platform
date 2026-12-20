@@ -107,6 +107,10 @@ comparison cannot be "re-planned" after the overview was shown. A comparison tha
 if no result was saved for it. Replacing the labels file of an existing analysis does not reset that history:
 to start over, upload the data again as a new analysis.
 
+**If the tree is missing.** miMic draws its figures after its test. If its drawing code fails (seen on a table
+with about 56,000 species, and on tables with only a few bacteria), the results are shown without the missing
+figures, with a message saying which. The findings and the tables are complete.
+
 **Long tables.** miMic tests every bacterium, then draws its tree and runs its RP/SP check, so the time grows quickly with the
 number of bacteria. For a table with very many bacteria the Plan step says so before you press Run (in the
 package, `mp.analyze` gives the same warning). The analysis runs in the background: you can close the page and

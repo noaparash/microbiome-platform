@@ -8,7 +8,7 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
-## [0.4.0] — 2026-12-18
+## [0.4.0] — 2026-12-20
 
 miMic for three or more groups, a clearer results ZIP, and a warning before very long runs.
 
@@ -307,6 +307,13 @@ miMic for three or more groups, a clearer results ZIP, and a warning before very
   authors' whole output outside the website, still draws it.
 
 ### Fixed
+
+- When miMic's own drawing code fails, the run is no longer lost. miMic draws after its test, so the test results
+  are shown and delivered as usual, with every figure drawn before the failure and a message saying which figures
+  are missing and that the results are complete. The record keeps the error's type and function (`plot_failure`),
+  and the log the full traceback. The same holds for two groups and for every comparison of three or more. An error
+  in the test itself still fails the run. miMic's code is unchanged, and runs without a failure give the same files.
+  This also covers tables with one to three bacteria that differ, where the drawing stopped with an `IndexError`.
 - miMic's a-priori test that passes at species level only is now reported. The authors' table of the test has
   no species row (their plot mode drops the eighth level; mimic-da 1.0.1, unchanged), so the platform said "no
   link at any taxonomic level" although the test had passed. In that case, and only then, the species row is added
@@ -344,10 +351,10 @@ miMic for three or more groups, a clearer results ZIP, and a warning before very
   already drawn in the light palette).
 
 ### Known limits
-- miMic on a table with tens of thousands of bacteria takes hours, and may not finish: on the largest table tried
-  (about 56,000 species, three groups) the run stopped after about 6 hours with an error inside miMic's own tree
-  drawing, and no results were saved for it (see `docs/run-times.md`). A coarser taxonomy level leaves fewer
-  bacteria.
+- miMic on a table with tens of thousands of bacteria takes hours, and its tree may not be drawn: on the largest
+  table tried (about 56,000 species, three groups) the test finished, but miMic's own tree drawing stopped with an
+  error after about 6 hours. The platform now shows the test results without the tree (tested on small tables, not
+  by running that table again; see `docs/run-times.md`). A coarser taxonomy level leaves fewer bacteria.
 - With three or more groups, each chosen pair is tested at 0.05 × k/m with the false-discovery correction inside that
   pair. This controls the average rate over the chosen comparisons, not over all pairs together; with many groups the
   number of pairs grows quickly (8 groups: 28 pairs).

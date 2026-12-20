@@ -22,6 +22,7 @@ from pathlib import Path
 
 import pandas as pd
 
+from microplatform.engines.mimic import TREE_NAME
 from microplatform.reports.figures import ExportedFigure, load_manifest
 from microplatform.runs import Run
 
@@ -270,6 +271,8 @@ def comparison_text(run: Run, entry: dict, index: int, folder: str) -> str:
     lines += counts + ["", "What miMic found:"] + [f"- {s}" for s in saved["summary"]]
     if saved.get("notes"):
         lines += ["", "How to read it:"] + [f"- {s}" for s in saved["notes"]]
-    lines += ["", "The tables and the tree are in this folder; the SVG, the interactive pages, the data behind each "
+    failure = (saved.get("record") or {}).get("plot_failure") or {}
+    here = "The tables are" if TREE_NAME in failure.get("not_drawn", ()) else "The tables and the tree are"
+    lines += ["", f"{here} in this folder; the SVG, the interactive pages, the data behind each "
               f"figure and the technical files are in {MORE}/{folder}/."]
     return "\n".join(lines) + "\n"

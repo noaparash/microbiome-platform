@@ -347,11 +347,14 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
     leaf_only = found[found["found_by"] == LEAF_ONLY].reset_index(drop=True)
     apriori = _apriori_table(levels, threshold)
     below_species = taxonomy_level < SPECIES
-    drawn, rp_sp = ([], None) if below_species else _authors_plots(
+    drawn, rp_sp, failure = ([], None, None) if below_species else _authors_plots(
         work_dir, images, samba_output, tag, start, test, found, kind, coding, threshold, shown)
     not_drawn = "not drawn (species level only)" if below_species else "not drawn (no significant taxa)"
+    if failure:
+        not_drawn = "not drawn (miMic's drawing code failed; see plot_failure)"
     return EngineResult(
         summary=_summary(start, hits, leaf_only, apriori, kind, coding, test, shown) + _constant_note(constant),
+        notes=_failure_notes(failure),
         rendered=drawn,
         figures=[f for f in (_taxa_figure(hits, kind, coding, shown), rp_sp) if f],
         tables={"significant_taxa": hits, "leaf_test_only": leaf_only, "apriori_test": apriori},
@@ -367,7 +370,8 @@ def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str],
             "authors_plots": PLOT_CALL if drawn else not_drawn,
             "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
             "plot_seed": PLOT_SEED,
-            **({"authors_plots_skipped": SKIPPED_PLOTS} if drawn else {}),
+            **({"authors_plots_skipped": SKIPPED_PLOTS} if drawn or failure else {}),
+            **({"plot_failure": failure} if failure else {}),
             **({"apriori_species_row": SPECIES_ROW_RECORD} if gate_row_added else {}),
         },
     )
@@ -389,11 +393,15 @@ PLOT_CALL = ("mimic_da.apply_mimic(mode='plot') (seed 42): plot_rp_sp_anova_p ->
 
 def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame, start, test: str,
                    hits: pd.DataFrame, kind: str, coding: dict, threshold: float,
-                   shown: str) -> tuple[list[RenderedFigure], Figure | None]:
+                   shown: str) -> tuple[list[RenderedFigure], Figure | None, dict | None]:
     """miMic's plot mode: its cladogram (as drawn), and its RP vs SP check redrawn in the platform's style
-    with the authors' own drawing beside it (nothing if nothing is significant)."""
+    with the authors' own drawing beside it (nothing if nothing is significant).
+
+    This runs after miMic's test, whose results are already in hand. If the authors' code fails here, the run
+    is not lost: what was drawn before the failure is returned, with a description of the failure (the third
+    value; None when nothing failed). The full traceback goes to the log."""
     if start == "nosignificant" or hits.empty:
-        return [], None
+        return [], None, None
     import random
 
     import numpy as np
@@ -407,6 +415,7 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
 
     backend = plt.get_backend()
     plt.switch_backend("Agg")  # the authors' plot mode opens windows (plt.show); here it only saves files
+    error, seen = None, {}
     try:
         with compatible(skip_interactions=True) as seen, contextlib.chdir(work_dir), _quiet():
             random.seed(PLOT_SEED)
@@ -416,13 +425,16 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
                 tax=start, threshold_p=threshold, THRESHOLD_edge=THRESHOLD_EDGE, colorful=COLORFUL,
                 samba_output=samba_output, save=False,
             )
+    except Exception as exc:  # only the drawing: the test's own errors are raised before this function
+        error = exc
     finally:
         plt.close("all")
         with contextlib.suppress(Exception):
             plt.switch_backend(backend)
+    written = seen.get("written", set())  # the files drawn to the end (a failure can leave a half-written one)
     drawn = []
     svg, png = plots / "correlations_tree.svg", plots / "correlations_tree.png"
-    if svg.exists() and png.exists():
+    if {svg.name, png.name} <= written and svg.exists() and png.exists():
         if kind == "binary":
             colours = f"blue: higher in '{coding['1']}', red: higher in '{coding['0']}'"
         else:
@@ -445,17 +457,55 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
                      "miMic's. Data (CSV): every taxon on the tree, with what found it (column found_by)."),
             svg=svg, png=png, data=hits,
         ))
-    else:
+    elif error is None:
         log.warning("miMic did not draw its cladogram in %s", plots)
     svg, png = plots / f"{RP_SP_FIGURE}.svg", plots / f"{RP_SP_FIGURE}.png"
     rp_sp = None
     if "rp_sp_plotted" in seen:
         table, mixed = seen["rp_sp_plotted"]
-        originals = tuple((fmt, path) for fmt, path in (("png", png), ("svg", svg)) if path.exists())
+        originals = tuple((fmt, path) for fmt, path in (("png", png), ("svg", svg))
+                          if path.name in written and path.exists())
         rp_sp = _rp_sp_figure(_rp_sp_table(table, mixed), mixed, originals)
-    else:
+    elif error is None:
         log.warning("miMic did not compute its RP vs SP check in %s", plots)
-    return drawn, rp_sp
+    if error is None:
+        return drawn, rp_sp, None
+    failure = _describe_failure(error, [name for name, figure in ((TREE_NAME, drawn), (RP_SP_NAME, rp_sp))
+                                        if not figure])
+    log.error("miMic's drawing code failed (%s in %s); the test results are kept", failure["error"],
+              failure["raised_in"], exc_info=error)
+    return drawn, rp_sp, failure
+
+
+TREE_NAME, RP_SP_NAME = "tree (cladogram)", "real-vs-shuffled figure"
+
+
+def _describe_failure(error: BaseException, missing: list[str]) -> dict:
+    """What the record keeps of a failed drawing: the error's type, the authors' function it came out of
+    (the innermost frame inside mimic-da), the function that raised it, and which figures are missing."""
+    import mimic_da
+
+    package = Path(mimic_da.__file__).resolve().parent
+    function = raised_in = None
+    tb = error.__traceback__
+    while tb is not None:
+        code = tb.tb_frame.f_code
+        raised_in = code.co_name
+        if package in Path(code.co_filename).resolve().parents:
+            function = code.co_name
+        tb = tb.tb_next
+    return {"stage": "miMic's plot mode (drawing)", "error": type(error).__name__, "function": function,
+            "raised_in": raised_in, "not_drawn": missing}
+
+
+def _failure_notes(failure: dict | None) -> list[str]:
+    """The message to the user, shown with the results. Nothing if every figure was drawn."""
+    if not failure or not failure["not_drawn"]:
+        return []
+    missing = failure["not_drawn"]
+    return [f"miMic's {' and '.join(missing)} {'was' if len(missing) == 1 else 'were'} not drawn, because miMic's "
+            "own code failed while drawing. The test results are complete: the findings and the tables are not "
+            "affected."]
 
 
 REAL, SHUFFLED = "Real labels (RP)", "Shuffled labels (SP)"

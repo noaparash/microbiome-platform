@@ -87,6 +87,8 @@ of taxa, which is why the platform warns before miMic runs on a table with 10,00
 
 **The full table, measured again** (about 56,000 taxa, three groups, one comparison planned; without the
 interaction network): overview about 36 minutes, miMic's test about 57 minutes, drawing about 4 hours 40 minutes
-(the RP/SP check about 4 hours 15 minutes of it), 6 hours 20 minutes in all, peak memory 10.9 GB. The run then
-**stopped with an error** (`IndexError`) in miMic's own tree drawing (`creare_tree_view`, mimic-da 1.0.1,
-unchanged), so it gave no results.
+(the RP/SP check about 4 hours 15 minutes of it), 6 hours 20 minutes in all, peak memory 10.9 GB. miMic's test
+**finished**, and its **tree was not drawn**: miMic's own drawing code stopped with an error (`IndexError` in
+`creare_tree_view`, mimic-da 1.0.1, unchanged). The version measured then lost the results; the platform now shows
+them without the tree, with a message saying so. That behaviour was tested on small tables with the same kind of
+failure; the full table was not run again with it.
