@@ -14,12 +14,12 @@ miMic for three or more groups, a clearer results ZIP, and a warning before very
 
 ### Added
 - A warning before miMic runs on a table with very many bacteria (10,000 or more columns). The Plan step shows it
-  in the miMic card, before Run: how many bacteria the table has, that the analysis can take a long time (in our
-  tests 8,000 bacteria took about 23 minutes and about 56,000 took hours), that it runs in the background so the page
-  can be closed and opened again later, and that a higher taxonomy level leaves fewer bacteria. `mp.analyze` gives the
-  same warning (a `UserWarning`, saying that it runs in the session). Nothing else about the run changes. Only miMic
-  has a threshold so far. `GoalOption.caution`, `router.goals.large_table_caution` and `LARGE_TABLE_TAXA` are
-  internal. The measurements are in `docs/run-times.md`.
+  in the miMic card, before Run: how many bacteria the table has, that miMic may take from about half an hour to
+  several hours, that it runs in the background so the page can be closed and opened again with the same link, and
+  that a coarser taxonomy level makes it faster. `mp.analyze` gives the same warning (a `UserWarning`, saying that it
+  runs in the session). Nothing else about the run changes. Only miMic has a threshold so far. `GoalOption.caution`,
+  `router.goals.large_table_caution` and `LARGE_TABLE_TAXA` are internal. The measurements are in
+  `docs/run-times.md`.
 
 - The website's screen for miMic with three or more groups (a platform extension): one optional planned
   comparison in the Plan step (a group on one side cannot be ticked on the other), a barplot of how many taxa
@@ -336,8 +336,10 @@ miMic for three or more groups, a clearer results ZIP, and a warning before very
   already drawn in the light palette).
 
 ### Known limits
-- miMic on a table with tens of thousands of bacteria still takes hours (see `docs/run-times.md`); it runs in the
-  background, and the Plan step warns first. A higher taxonomy level shortens it.
+- miMic on a table with tens of thousands of bacteria takes hours, and may not finish: on the largest table tried
+  (about 56,000 species, three groups) the run stopped after about 6 hours with an error inside miMic's own tree
+  drawing, and no results were saved for it (see `docs/run-times.md`). A coarser taxonomy level leaves fewer
+  bacteria.
 - With three or more groups, each chosen pair is tested at 0.05 × k/m with the false-discovery correction inside that
   pair. This controls the average rate over the chosen comparisons, not over all pairs together; with many groups the
   number of pairs grows quickly (8 groups: 28 pairs).

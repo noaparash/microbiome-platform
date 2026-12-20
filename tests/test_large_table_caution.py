@@ -29,9 +29,10 @@ def test_the_warning_appears_at_the_threshold_and_not_below_it():
     at = goals.goal_options(COUNTS, "binary", THRESHOLD)
     assert option(below, "differ").caution == ""
     caution = option(at, "differ").caution
-    assert f"{THRESHOLD:,} bacteria" in caution and "a long time" in caution and "about 23 minutes" in caution
-    assert "background" in caution and "close this page" in caution
-    assert "higher taxonomy level" in caution
+    assert caution == (
+        f"This table has {THRESHOLD:,} bacteria, so miMic may take a long time: from about half an hour to several "
+        "hours on the largest tables. It runs in the background, so you can close this page and come back to it later "
+        "with the same link. To make it faster, choose a coarser taxonomy level, such as genus or family.")
 
 
 def test_only_miMic_is_warned_and_nothing_else_about_the_options_changes():
@@ -50,7 +51,10 @@ def test_a_disabled_task_carries_no_warning():
 
 def test_the_package_version_says_it_runs_in_the_session():
     text = goals.large_table_caution("differ", 60_000, background=False)
-    assert "in this session" in text and "close this page" not in text
+    assert text == (
+        "This table has 60,000 bacteria, so miMic may take a long time: from about half an hour to several hours on "
+        "the largest tables. It runs in this session until it finishes. To make it faster, choose a coarser taxonomy "
+        "level, such as genus or family.")
 
 
 def test_the_unknown_or_missing_count_gives_no_warning():
@@ -74,18 +78,18 @@ def plan_page(client):
 def test_the_plan_page_shows_the_warning_above_the_threshold_only(client, monkeypatch):
     monkeypatch.setitem(goals.LARGE_TABLE_TAXA, "differ", 263)  # the example has 263 taxa
     page = plan_page(client)
-    assert "Long analysis." in page and "Your table has 263 bacteria" in page
-    assert page.index('id="run-form"') < page.index("Long analysis.") < page.index("</form>")  # in the form, before its button
+    assert "This table has 263 bacteria" in page
+    assert page.index('id="run-form"') < page.index("This table has 263") < page.index("</form>")  # in the form, before its button
     monkeypatch.setitem(goals.LARGE_TABLE_TAXA, "differ", 264)
-    assert "Long analysis." not in plan_page(client)
+    assert "miMic may take a long time" not in plan_page(client)
 
 
 def test_the_warning_does_not_change_the_run(tmp_path, monkeypatch):
     plain = mp.analyze(EXAMPLE_COUNTS, EXAMPLE_TAGS, "differ", tmp_path / "plain", tmp_path / "cache")
     monkeypatch.setitem(goals.LARGE_TABLE_TAXA, "differ", 100)
-    with pytest.warns(UserWarning, match="Your table has 263 bacteria") as seen:
+    with pytest.warns(UserWarning, match="This table has 263 bacteria") as seen:
         warned = mp.analyze(EXAMPLE_COUNTS, EXAMPLE_TAGS, "differ", tmp_path / "warned", tmp_path / "cache")
-    assert len([w for w in seen if "Your table has" in str(w.message)]) == 1
+    assert len([w for w in seen if "This table has" in str(w.message)]) == 1
     assert "in this session" in str(seen[0].message)
     assert warned.engine["summary"] == plain.engine["summary"]
     for name in ("significant_taxa", "leaf_test_only", "apriori_test"):
@@ -96,4 +100,4 @@ def test_the_package_is_quiet_below_the_threshold_and_for_other_tasks(tmp_path, 
     mp.analyze(EXAMPLE_COUNTS, goal="preprocess", out_dir=tmp_path / "a", cache_dir=tmp_path / "cache")
     monkeypatch.setitem(goals.LARGE_TABLE_TAXA, "differ", 100)
     mp.analyze(EXAMPLE_COUNTS, goal="preprocess", out_dir=tmp_path / "b", cache_dir=tmp_path / "cache")
-    assert not [w for w in recwarn if "Your table has" in str(w.message)]
+    assert not [w for w in recwarn if "This table has" in str(w.message)]

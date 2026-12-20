@@ -110,7 +110,7 @@ to start over, upload the data again as a new analysis.
 **Long tables.** miMic tests every bacterium, then draws its tree and runs its RP/SP check, so the time grows quickly with the
 number of bacteria. For a table with very many bacteria the Plan step says so before you press Run (in the
 package, `mp.analyze` gives the same warning). The analysis runs in the background: you can close the page and
-come back to the same address later. A higher taxonomy level leaves fewer bacteria and makes the analysis shorter.
+come back to the same address later. A coarser taxonomy level, such as genus or family, leaves fewer bacteria and makes the analysis faster.
 
 **In the download.** The ZIP has a folder per comparison with a short `comparison.txt` (the threshold and why,
 the result of the gate test, and the counts), and the overview's charts and tables in `1_results/pairs_overview` (`counts_per_pair`, `taxa_per_pair`, and

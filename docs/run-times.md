@@ -84,3 +84,9 @@ of taxa, which is why the platform warns before miMic runs on a table with 10,00
 | 1,000 | 1.8 | 1.4 GB |
 | 3,000 | 5.7 | 1.7 GB |
 | 8,000 | 22.6 | 2.4 GB |
+
+**The full table, measured again** (about 56,000 taxa, three groups, one comparison planned; without the
+interaction network): overview about 36 minutes, miMic's test about 57 minutes, drawing about 4 hours 40 minutes
+(the RP/SP check about 4 hours 15 minutes of it), 6 hours 20 minutes in all, peak memory 10.9 GB. The run then
+**stopped with an error** (`IndexError`) in miMic's own tree drawing (`creare_tree_view`, mimic-da 1.0.1,
+unchanged), so it gave no results.

@@ -116,12 +116,10 @@ def requirement_text(goal: Goal) -> str:
 # A table with at least this many bacteria (columns) gets a warning before the task is started. Only miMic so far.
 LARGE_TABLE_TAXA = {"differ": 10_000}
 LARGE_TABLE_CAUTION = (
-    "Your table has {taxa:,} bacteria. miMic tests every bacterium and then draws its tree, so the analysis can "
-    "take a long time on a table this large: in our tests, a table of 8,000 bacteria took about 23 minutes, and "
-    "one of about 56,000 took hours. {where} To make it shorter, choose a higher taxonomy level (for example "
-    "genus or family), which leaves fewer bacteria.")
-LARGE_TABLE_BACKGROUND = ("It runs in the background: you can close this page and come back to the same address "
-                          "later; the results will be there when it finishes.")
+    "This table has {taxa:,} bacteria, so miMic may take a long time: from about half an hour to several hours on "
+    "the largest tables. {where} To make it faster, choose a coarser taxonomy level, such as genus or family.")
+LARGE_TABLE_BACKGROUND = ("It runs in the background, so you can close this page and come back to it later with "
+                          "the same link.")
 LARGE_TABLE_FOREGROUND = "It runs in this session until it finishes."
 
 
