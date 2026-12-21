@@ -24,7 +24,7 @@ Every analysis starts with **MIPMLP preprocessing**, then continues to the tool 
 |------|----------------------|-------------|
 | **MIPMLP** | "Clean and standardise my data" | Preprocessing: builds a taxonomy tree of log-frequencies, groups related taxa (sub-PCA), and filters rare taxa. The shared foundation every other tool starts from. |
 | **iMic** | "Can the microbiome *predict* my label?" | Turns each sample into an image of its taxonomy tree and runs a convolutional neural network to predict a binary outcome. |
-| **miMic** | "*Which bacteria* differ between my groups?" | A multi-layer statistical test that walks the taxonomy tree and finds the taxa associated with a label, with multiple-testing correction. |
+| **miMic** | "*Which bacteria* differ between my groups?" | A multi-layer statistical test that walks the taxonomy tree and finds the taxa associated with a label, with multiple-testing correction. With three or more groups the platform first shows an overview of every pair of groups, then runs miMic on the comparisons you plan or choose (see [Three or more groups with miMic](docs/user-guide.md#three-or-more-groups-with-mimic)). |
 | **GIMIC** (SAMBA) | "*How similar* are my samples, as a whole?" | Computes microbiome distances between samples for comparison and grouping. |
 | **LOCATE** | "Link microbiome to *metabolites*" | A latent model that connects the microbiome to the metabolome and predicts metabolite levels. |
 

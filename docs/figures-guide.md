@@ -12,7 +12,9 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
 - **A label** is what we know about each sample (for example, sick / healthy). Some tools
   need it, some don't.
 - **The page order** is always: the tool's result first, then data-quality checks, then a
-  descriptive overview of the data (the same for every tool).
+  descriptive overview of the data (the same for every tool). In the results ZIP the same three
+  parts are the folders `1_results`, `2_data_quality` and `3_description`; the SVG, interactive
+  and CSV versions of every figure are in `9_more`, in the same order.
 
 **The labels used below:**
 - **Descriptive:** a picture of the data; nothing is tested.
@@ -205,9 +207,72 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
   significant yes/no. If no level passes, miMic stops there.
 - **Type:** statistical test (miMic's result; the a-priori table is miMic's gate test).
 
+### What a missing tree means ("miMic's tree was not drawn")
+- **What it shows:** miMic draws its tree and its real-vs-shuffled check after its test. If miMic's own
+  drawing code fails (seen on a table with about 56,000 species, and on tables with only a few bacteria), the
+  page shows this message under "How to read these results":
+  - "miMic's tree (cladogram) was not drawn, because miMic's own code failed while drawing. The test results are complete: the findings and the tables are not affected."
+  - If the real-vs-shuffled figure is missing too: "miMic's tree (cladogram) and real-vs-shuffled figure were not drawn, because miMic's own code failed while drawing. The test results are complete: the findings and the tables are not affected."
+- **What is still shown:** the summary, the bar chart, the tables and every figure that was drawn before the
+  failure. Nothing in them depends on the missing figure.
+- **How to read it:** the missing figure is a picture of the result, not part of the test. The analysis record
+  (`9_more/run_info/analysis.json`) names the error and the function it came from.
+- **Type:** not a figure. It says which figures are missing.
+
 ---
 
-## 4. iMic: can the microbiome predict the label?
+## 4. miMic with three or more groups
+
+With three or more groups the platform adds an overview of every pair of groups around miMic (a platform
+extension: miMic itself was written for two groups or a continuous label), and then runs miMic unchanged on
+the comparisons you plan or choose. The findings section has two parts: the overview, and one block per
+comparison. Every comparison block has the figures of section 3 above (tree, bar chart, RP vs SP, tables)
+for that comparison alone.
+
+### Taxa that differ between each pair of groups (one chart per level)
+- **What it shows:** for every pair of groups (A vs B, A vs C, B vs C …), how many taxa differ. There is one
+  chart per taxonomy level, phylum to species, and one for miMic's leaves.
+- **Axes:** y = the pairs, in the same order in every chart. x = the number of taxa that differ, a count.
+  The bars are one neutral colour: blue and red are kept for the two sides of a comparison.
+- **How to read it:** a long bar means that pair of groups differs at that level; a pair with no bar has no taxa
+  that differ. Use it as a map of where to look, then compare the pairs you care about with miMic. The
+  leaves chart uses miMic's own leaf test, so it is the closest to what miMic itself would report; the other
+  levels are a plain Mann-Whitney test per level. In both, the Benjamini-Hochberg false-discovery correction is
+  applied inside each pair and level, at p < 0.05. miMic's first (a-priori) test and its tree test are **not** part
+  of the overview.
+- **Type:** statistical test per taxon, with correction; the chart itself counts the taxa that pass. It is not
+  miMic's result.
+
+### The overview tables ("counts_per_pair", "taxa_per_pair", "kruskal_wallis")
+- **counts_per_pair:** the chart's numbers: for each pair and level, how many taxa were tested, how many
+  differ, and how many are higher in each group.
+- **taxa_per_pair:** one row per taxon, pair and level: p, the corrected p (`q`), which group it is higher
+  in, whether it passes, and which test was used. Use `q`, not `p`.
+- **kruskal_wallis:** one row per taxon and level: a Kruskal-Wallis test over all the groups together ("is this
+  taxon different in at least one group?"), with its p and corrected `q`. It is for orientation: it does not
+  say which groups differ.
+- **Type:** statistical test with correction.
+
+### A comparison (planned or chosen after the overview)
+- **What it shows:** miMic run on one comparison: a group against a group, or several groups together
+  against another side. In the ZIP each comparison has a folder in `1_results/comparisons/`, named with its
+  number, its two sides and how it was made (`1_A_vs_B_planned`, `2_A_vs_C_after_overview`).
+- **The tree and its colours:** the same tree as in section 3. **Blue means higher in side A, red higher in
+  side B.** Circles without a name are taxa at higher levels on the path to a taxon that was found.
+- **The threshold and the reason:** a comparison planned before the overview was shown is tested at
+  p < 0.05. A pair chosen after seeing the overview is tested at the stricter 0.05 × (pairs chosen together ÷
+  all pairs), because the choice was made after looking at the data; with three groups, one chosen pair is
+  tested at p < 0.0167. The page and `comparison.txt` give the level and why. Each pair is compared once.
+- **comparison.txt:** a short summary: the comparison and how it was made, the threshold and why, miMic's first
+  (a-priori) test, the counts of taxa found, and the findings. The a-priori line says where the test passed.
+  If it did not pass, miMic's tree test does not run: the table of the tree test is empty, and only taxa found by
+  the leaf test alone are listed (as "leaf test only", not counted as miMic's result).
+- **Type:** statistical test (miMic's result at the stated threshold). The threshold controls the average
+  rate of false findings over the comparisons you chose, not the chance of any single false finding.
+
+---
+
+## 5. iMic: can the microbiome predict the label?
 
 ### ROC curve on the test samples (AUC in the title)
 - **What it shows:** how well iMic tells the two groups apart. It is measured on the 20% of
@@ -238,7 +303,7 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
 
 ---
 
-## 5. GIMIC: how do the samples group?
+## 6. GIMIC: how do the samples group?
 
 ### Map of the samples (UMAP of GIMIC distances)
 - **What it shows:** every sample as a point, placed so that samples with similar microbiomes
@@ -269,7 +334,7 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
 
 ---
 
-## 6. LOCATE: can the microbiome predict metabolites?
+## 7. LOCATE: can the microbiome predict metabolites?
 
 ### Best-predicted metabolites (bar chart)
 - **What it shows:** for the 20 best-predicted metabolites, how well LOCATE predicted their
@@ -312,4 +377,4 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
 
 *Every figure on the site also has "Method details" (under its caption) and downloads: PNG, SVG,
 an interactive version and the data CSV. The results ZIP lists every figure's caption and
-details in `data/FIGURES.txt`, and `report.html` shows them all on one page.*
+details in `9_more/FIGURES.txt`, and `report.html` shows them all on one page.*

@@ -8,6 +8,13 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Documentation for 0.4.0: `docs/figures-guide.md` now covers three or more groups with miMic (the overview chart
+  per level and its tables, a comparison and its `comparison.txt`) and the message shown when miMic's tree is not
+  drawn, and its ZIP paths follow the new layout (`9_more/FIGURES.txt`); `docs/user-guide.md` gives the full text
+  of the large-table warning and of the missing-tree message; the README points to the three-groups chapter. The
+  access-control recommendation in `docs/deployment.he.md` is written out instead of pointing to a removed file.
+
 ## [0.4.0] — 2026-12-20
 
 miMic for three or more groups, a clearer results ZIP, and a warning before very long runs.

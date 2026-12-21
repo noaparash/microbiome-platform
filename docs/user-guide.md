@@ -107,14 +107,29 @@ comparison cannot be "re-planned" after the overview was shown. A comparison tha
 if no result was saved for it. Replacing the labels file of an existing analysis does not reset that history:
 to start over, upload the data again as a new analysis.
 
-**If the tree is missing.** miMic draws its figures after its test. If its drawing code fails (seen on a table
-with about 56,000 species, and on tables with only a few bacteria), the results are shown without the missing
-figures, with a message saying which. The findings and the tables are complete.
+**If the tree is missing.** miMic draws its tree and its real-vs-shuffled check after its test. If its own drawing
+code fails (seen on a table with about 56,000 species, and on tables with only a few bacteria), the results are
+still shown, with every figure that was drawn, and this message under "How to read these results" (it is the
+same on the page, in `report.html` and in the ZIP):
 
-**Long tables.** miMic tests every bacterium, then draws its tree and runs its RP/SP check, so the time grows quickly with the
-number of bacteria. For a table with very many bacteria the Plan step says so before you press Run (in the
-package, `mp.analyze` gives the same warning). The analysis runs in the background: you can close the page and
-come back to the same address later. A coarser taxonomy level, such as genus or family, leaves fewer bacteria and makes the analysis faster.
+> miMic's tree (cladogram) was not drawn, because miMic's own code failed while drawing. The test results are complete: the findings and the tables are not affected.
+
+If the real-vs-shuffled figure is also missing, it reads: "miMic's tree (cladogram) and real-vs-shuffled figure
+were not drawn, because miMic's own code failed while drawing. The test results are complete: the findings and the
+tables are not affected." The error and the function it came from are in the analysis record. An error in
+miMic's test itself still stops the run, with an error message.
+
+**Long tables.** miMic tests every bacterium, then draws its tree and runs its RP/SP check, so the time grows quickly
+with the number of bacteria. When the table has 10,000 bacteria or more, the Plan step shows this warning in the
+miMic card, before you press Run (the number is your table's):
+
+> This table has 12,345 bacteria, so miMic may take a long time: from about half an hour to several hours on the largest tables. It runs in the background, so you can close this page and come back to it later with the same link. To make it faster, choose a coarser taxonomy level, such as genus or family.
+
+In the package, `mp.analyze` gives the same warning as a `UserWarning`, with "It runs in this session until it
+finishes." in place of the sentence about the background. For scale (two groups, the whole analysis on a shared
+server): 1,000 bacteria took about 2 minutes, 3,000 about 6 minutes and 8,000 about 23 minutes; the table
+with about 56,000 species took about 6 hours, and its tree was not drawn (see `docs/run-times.md`). To shorten the run, choose a coarser
+taxonomy level, such as genus or family, in the Plan step: fewer bacteria are tested and drawn.
 
 **In the download.** The ZIP has a folder per comparison with a short `comparison.txt` (the threshold and why,
 the result of the gate test, and the counts), and the overview's charts and tables in `1_results/pairs_overview` (`counts_per_pair`, `taxa_per_pair`, and
