@@ -12,13 +12,14 @@ from __future__ import annotations
 import json
 import shutil
 import uuid
+import warnings
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
 
-from microplatform import runs
+from microplatform import groups_view, runs
 from microplatform.core.contract import ID_COLUMN, Dataset, InputKind
 from microplatform.core.errors import UserFacingError
 from microplatform.core.inputs import (
@@ -51,10 +52,12 @@ from microplatform.core.profiler import (
     read_table,
 )
 from microplatform.engines import ENGINES
+from microplatform.engines.base import progress_to
 from microplatform.examples import EXAMPLE_COUNTS, EXAMPLE_TAGS
 from microplatform.reports import composition, figures, overview
 from microplatform.reports.bundle import build_bundle
-from microplatform.router.goals import GoalOption, Recommendation, get_goal, goal_options, recommend
+from microplatform.router.goals import (GoalOption, Recommendation, get_goal, goal_options, large_table_caution,
+                                        recommend)
 
 TABLE_PREVIEW_ROWS = 15  # rows of each result table shown on the page; the CSV has all
 
@@ -126,6 +129,14 @@ class RunView:
     taxonomy_level: int = SPECIES  # the run's level (see ``set_taxonomy_level``)
     taxonomy_levels: tuple[LevelOption, ...] = ()  # the levels this table can use, coarsest first
 
+    groups: groups_view.GroupsView | None = None  # miMic with 3+ groups: the overview, pairs and rounds
+    plan_groups: groups_view.PlanGroups | None = None  # the "Plan a comparison" field, for 3+ groups
+
+    def group_figure(self, level: str) -> list[figures.ExportedFigure]:
+        """The overview's barplot of one level (as a list, for the page's figure grid)."""
+        name = groups_view.OVERVIEW_FIGURE + level
+        return [f for f in self.figures if f.name == name]
+
     @property
     def as_is(self) -> bool:
         """The table is used as uploaded, without MIPMLP (it already looks preprocessed)."""
@@ -158,7 +169,9 @@ class RunView:
 
     @property
     def findings(self) -> list[figures.ExportedFigure]:
-        return [f for f in self.figures if f.section == "findings"]
+        """The findings' figures; the overview's barplots are shown with the overview, one level at a time."""
+        return [f for f in self.figures
+                if f.section == "findings" and not f.name.startswith(groups_view.OVERVIEW_FIGURE)]
 
     @property
     def quality_figures(self) -> list[figures.ExportedFigure]:
@@ -311,7 +324,12 @@ def analyze(
         set_preprocessing(run, preprocessing)
     if taxonomy_level is not None:
         set_taxonomy_level(run, taxonomy_level)
-    run_goal(run, goal or describe(run).default_goal, Path(cache_dir) if cache_dir else None, options)
+    view = describe(run)
+    chosen = goal or view.default_goal
+    caution = large_table_caution(chosen, view.profile.n_taxa, background=False)
+    if caution:  # the website shows this before Run; the package says it when it starts
+        warnings.warn(caution, UserWarning, stacklevel=2)
+    run_goal(run, chosen, Path(cache_dir) if cache_dir else None, options)
     return describe(run)
 
 
@@ -349,7 +367,7 @@ def describe(run: runs.Run) -> RunView:
     metabolite_profile = _profile_metabolites(run, profile.sample_ids, issues)
     if metabolite_profile is not None and metabolite_profile.ok:
         available.add("metabolites")
-    options = goal_options(frozenset(available), label_profile.kind if usable_labels else None)
+    options = goal_options(frozenset(available), label_profile.kind if usable_labels else None, profile.n_taxa)
     meta = run.meta()
     mode = preprocessing_mode(meta, profile)
     if mode == "as_is":
@@ -379,6 +397,9 @@ def describe(run: runs.Run) -> RunView:
         preprocessing=mode,
         taxonomy_level=run_level(meta),
         taxonomy_levels=taxonomy_levels(profile),
+        groups=groups_view.groups_view(run, engine),
+        plan_groups=(groups_view.plan_groups(run, label_profile.values, label_profile.kind)
+                     if usable_labels else None),
     )
 
 
@@ -492,20 +513,34 @@ def build_dataset(
     return dataset.validate(), result
 
 
-def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices: dict | None = None) -> None:
-    """Run the chosen goal and store its outputs in the run folder.
-
-    ``choices`` are the engine's advanced settings (defaults when not given).
-    Raises ``UserFacingError`` with a message and a fix if it cannot run.
-    """
-    engine = check_goal(run, goal_id)
-    choices = engine.resolve(choices)
-
+def _settings_for_run(run: runs.Run, engine, choices: dict) -> tuple[PreprocessSettings, bool, int]:
+    """The preprocessing a run's engine uses, whether the table is used as it is, and the run's taxonomy level."""
     as_is = preprocessing_mode(run.meta(), profile_counts(run.counts())) == "as_is"
     settings = engine.settings_for(choices)
     level = run_level(run.meta())
     if not as_is:  # the run's level, for every tool (a table used as it is is not grouped again)
         settings = settings.with_changes(taxonomy_level=level)
+    return settings, as_is, level
+
+
+def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices: dict | None = None) -> None:
+    """Run the chosen goal and store its outputs in the run folder.
+
+    ``choices`` are the engine's advanced settings (defaults when not given).
+    Raises ``UserFacingError`` with a message and a fix if it cannot run.
+
+    For miMic with three or more groups, ``choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}, ...]}``
+    adds one round of comparisons to a finished run (``rounds.run_chosen``); nothing else of the run changes.
+    """
+    if choices and "chosen" in choices:
+        from microplatform import rounds
+        return rounds.run_chosen(run, goal_id, choices, cache_dir)
+    engine = check_goal(run, goal_id)
+    choices = engine.resolve(choices)
+    check_rerun(run, engine, choices)
+    shutil.rmtree(run.rounds_dir, ignore_errors=True)  # rounds of an earlier run are replaced with it (the run keeps its history)
+
+    settings, as_is, level = _settings_for_run(run, engine, choices)
     run.set_status("running", goal=goal_id, error=None, choices=choices)
     try:
         dataset, result = build_dataset(run, settings, cache_dir, engine.name, as_is=as_is)
@@ -520,14 +555,18 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
                                                    dataset=_dataset_name(run)), run.figures_dir)
         # Absolute: the engines change into this folder, so a relative one (mp.analyze(out_dir="runs"))
         # would point somewhere else once inside it.
-        found = engine.run(dataset, (run.path / "work" / engine.name.lower()).resolve(), choices)
+        with progress_to(lambda text: run.update_meta(progress=text)):
+            found = engine.run(dataset, (run.path / "work" / engine.name.lower()).resolve(), choices)
         if engine.uses_tree_images and not as_is and level in COARSE_LEVELS:
             found.notes.append(COARSE_NOTE.format(level=level_name(level)))
         _save_engine_result(run, engine, found, choices)
+        if (found.record or {}).get("mode") == "overview of groups":
+            from microplatform import rounds
+            rounds.note_overview(run, choices, found.rounds)
     except UserFacingError as exc:
-        run.set_status("failed", error={"message": exc.message, "fix": exc.fix})
+        run.set_status("failed", error={"message": exc.message, "fix": exc.fix}, progress=None)
         raise
-    run.set_status("done")
+    run.set_status("done", progress=None)
 
 
 # --- Look at one taxon ----------------------------------------------------------------------
@@ -642,6 +681,28 @@ def _dataset_name(run: runs.Run) -> str | None:
     return Path(name).stem if name else None
 
 
+def check_rerun(run: runs.Run, engine, choices: dict) -> None:
+    """Everything that must hold before an analysis is run (again) on ``run``: the choices fit its labels,
+    a comparison declared now is allowed (``rounds.check_replan``), and no comparison of it is running.
+    ``jobs.submit`` and ``run_goal`` both call this, so the website and the package follow the same rules."""
+    from microplatform import rounds
+    check_choices(run, engine, choices)
+    rounds.check_replan(run, choices)
+    if rounds.active(run):
+        raise InputError("A comparison of this analysis is still running.",
+                         "Wait for it to finish before running the analysis again.")
+
+
+def check_choices(run: runs.Run, engine, choices: dict) -> None:
+    """Refuse choices the run's labels cannot satisfy (for example an unknown group in a planned comparison),
+    so it happens when the analysis is queued, before anything runs."""
+    if not choices.get("planned"):
+        return
+    view = describe(run)
+    labels = view.labels.values if view.labels is not None and view.labels.ok else None
+    engine.check_choices(labels, view.labels.kind if view.labels is not None else None, choices)
+
+
 def check_goal(run: runs.Run, goal_id: str):
     """The engine for ``goal_id``, or ``InputError`` (with the reason) if it cannot run on this run's data."""
     goal = get_goal(goal_id)
@@ -660,10 +721,13 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
         run.save_table(name, table)
     figures.export(found.figures, run.figures_dir)
     figures.export_rendered(found.rendered, run.figures_dir)  # the tool's own figure leads the findings
+    for round_ in found.rounds:  # each comparison in its own folder: rounds/<n>/
+        _save_round(run, engine, round_, choices)
     run.save_engine_record({
         "tool": engine.name,
         "goal": engine.goal,
         "choices": choices,
+        **({"rounds": [r.info for r in found.rounds]} if found.rounds else {}),  # absent for every other run
         "summary": found.summary,
         "notes": found.notes,
         "record": found.record,
@@ -671,6 +735,32 @@ def _save_engine_result(run: runs.Run, engine, found, choices: dict) -> None:
         "highlight": list(found.highlight) if found.highlight else None,
         "figure_note": found.figure_note,
     })
+
+
+def _save_round(run: runs.Run, engine, round_, choices: dict) -> None:
+    """A round written by the run itself (the planned comparison, round 0), laid out exactly like a round chosen
+    later: ``rounds/<n>/round.json`` and ``rounds/<n>/<i>/`` for each of its pairs."""
+    folder = run.rounds_dir / str(round_.number)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "round.json").write_text(json.dumps(round_.info, indent=2, default=str), encoding="utf-8")
+    for index, pair in enumerate(round_.info["pairs"], 1):  # the planned round has one pair
+        save_comparison(folder / str(index), engine, {**round_.info, "pair": pair, "index": index}, round_.result, choices)
+
+
+def save_comparison(folder: Path, engine, info: dict, result, choices: dict) -> None:
+    """Write one comparison's tables, figures and ``engine.json`` into ``folder``."""
+    for name, table in result.tables.items():
+        (folder / "tables").mkdir(parents=True, exist_ok=True)
+        table.to_csv(folder / "tables" / f"{name}.csv", index=False)
+    figures.export(result.figures, folder / "figures")
+    figures.export_rendered(result.rendered, folder / "figures")
+    (folder / "engine.json").write_text(json.dumps({
+        "tool": engine.name, "goal": engine.goal, "round": info, "choices": choices,
+        "summary": result.summary, "notes": result.notes, "record": result.record,
+        "tables": list(result.tables),
+        "highlight": list(result.highlight) if result.highlight else None,
+        "figure_note": result.figure_note,
+    }, indent=2, default=str), encoding="utf-8")
 
 
 def _profile_labels(run: runs.Run, sample_ids: list[str], issues: list[Issue]) -> LabelProfile | None:

@@ -24,7 +24,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from microplatform import runs
+from microplatform import rounds, runs
 
 
 @dataclass(frozen=True)
@@ -49,7 +49,7 @@ def find_old_runs(root: Path, older_than_days: int, now: datetime | None = None)
         meta = run.meta()
         created = datetime.fromisoformat(meta["created"])
         status = meta.get("status", "uploaded")
-        if created < cutoff and status not in ("queued", "running"):
+        if created < cutoff and status not in ("queued", "running") and not rounds.active(run):
             found.append(Candidate(run, created, status, _size(run.path)))
     return found
 
@@ -61,7 +61,7 @@ def delete_runs(candidates: list[Candidate], log_file: Path, now: datetime | Non
     deleted = 0
     with log_file.open("a", encoding="utf-8") as log:
         for c in candidates:
-            if c.run.status in ("queued", "running"):  # re-check: it may have been restarted meanwhile
+            if c.run.status in ("queued", "running") or rounds.active(c.run):  # re-check: it may have been restarted meanwhile
                 continue
             shutil.rmtree(c.run.path)
             log.write(json.dumps({

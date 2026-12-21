@@ -60,9 +60,7 @@ GOALS: tuple[Goal, ...] = (
          "Which bacteria differ between my groups?",
          "Which taxa are linked to the label, tested along the taxonomy tree.",
          "miMic", "available", COUNTS_AND_LABELS,
-         label_kinds=frozenset({"binary", "continuous"}),
-         unsupported_note="the published miMic code fails on three or more groups; "
-                          "combine them into two, or use a continuous label"),
+         label_kinds=frozenset({"binary", "categorical", "continuous"})),
     Goal("predict", "Predict the outcome from the microbiome",
          "Can the microbiome predict my outcome?",
          "A neural network on tree-ordered images of each sample.",
@@ -86,6 +84,7 @@ class GoalOption:
     enabled: bool
     reason: str = ""  # why it is disabled, in plain language
     missing: tuple[InputKind, ...] = ()  # inputs the user would need to add
+    caution: str = ""  # an enabled task that may take very long on this table (see ``large_table_caution``)
 
 
 @dataclass(frozen=True)
@@ -114,8 +113,27 @@ def requirement_text(goal: Goal) -> str:
     return " and ".join(INPUT_NAMES[k] for k in INPUT_KINDS if k in goal.requires)
 
 
-def goal_options(available: frozenset[InputKind], label_kind: LabelKind | None = None) -> list[GoalOption]:
-    """Each goal, enabled or not, given the inputs provided and the label type."""
+# A table with at least this many bacteria (columns) gets a warning before the task is started. Only miMic so far.
+LARGE_TABLE_TAXA = {"differ": 10_000}
+LARGE_TABLE_CAUTION = (
+    "This table has {taxa:,} bacteria, so miMic may take a long time: from about half an hour to several hours on "
+    "the largest tables. {where} To make it faster, choose a coarser taxonomy level, such as genus or family.")
+LARGE_TABLE_BACKGROUND = ("It runs in the background, so you can close this page and come back to it later with "
+                          "the same link.")
+LARGE_TABLE_FOREGROUND = "It runs in this session until it finishes."
+
+
+def large_table_caution(goal_id: str, taxa: int | None, background: bool = True) -> str:
+    """The warning for a task that may take hours on a table with this many bacteria, or '' (the same text for
+    the website, where the task runs in the background, and for the package, where it runs in the session)."""
+    if taxa is None or goal_id not in LARGE_TABLE_TAXA or taxa < LARGE_TABLE_TAXA[goal_id]:
+        return ""
+    return LARGE_TABLE_CAUTION.format(taxa=taxa, where=LARGE_TABLE_BACKGROUND if background else LARGE_TABLE_FOREGROUND)
+
+
+def goal_options(available: frozenset[InputKind], label_kind: LabelKind | None = None,
+                 taxa: int | None = None) -> list[GoalOption]:
+    """Each goal, enabled or not, given the inputs provided, the label type and the number of bacteria."""
     options = []
     off = switched_off()
     for goal in GOALS:
@@ -132,7 +150,7 @@ def goal_options(available: frozenset[InputKind], label_kind: LabelKind | None =
             reason = f"Your labels have {LABEL_WORDS.get(label_kind, 'an unsupported type')}: {goal.unsupported_note}."
             options.append(GoalOption(goal, False, reason[0].upper() + reason[1:]))
         else:
-            options.append(GoalOption(goal, True))
+            options.append(GoalOption(goal, True, caution=large_table_caution(goal.id, taxa)))
     return options
 
 

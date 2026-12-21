@@ -57,11 +57,27 @@ const wrapTitle = (axis) => {
   return { ...axis.title, text: lines.join("<br>") };
 };
 
+// A figure inside a closed section (an earlier round of comparisons) is drawn when the section opens:
+// plotly measures its box, and a hidden one has no size.
+const whenShown = (el, draw) => {
+  const closed = el.closest("details:not([open])");
+  if (!closed) return draw();
+  closed.addEventListener("toggle", () => whenShown(el, draw), { once: true });
+};
+
+// A link to a result inside a closed section opens it.
+const openTarget = () => {
+  let el = location.hash && document.getElementById(location.hash.slice(1));
+  for (; el; el = el.parentElement) if (el.tagName === "DETAILS") el.open = true;
+};
+addEventListener("hashchange", openTarget);
+openTarget();
+
 if (figureGrid) {
   const script = document.createElement("script");
   script.src = figureGrid.dataset.plotly;
   script.onload = () => {
-    for (const el of document.querySelectorAll("[data-plotly] [data-plot]")) {
+    const draw = (el) => () => {
       const css = getComputedStyle(document.documentElement);
       fetch(el.dataset.plot)
         .then((response) => response.text())
@@ -161,9 +177,34 @@ if (figureGrid) {
             { responsive: true, displaylogo: false, displayModeBar: false, showSendToCloud: false });
         })
         .catch(() => {});
-    }
+    };
+    for (const el of document.querySelectorAll("[data-plotly] [data-plot]")) whenShown(el, draw(el));
   };
   document.head.append(script);
+}
+
+// Planning a comparison: a group ticked on one side cannot be ticked on the other.
+for (const box of document.querySelectorAll("input[data-side]:not(:disabled)")) {
+  const others = [...document.querySelectorAll("input[data-side]")].filter(
+    (other) => other.dataset.group === box.dataset.group && other.dataset.side !== box.dataset.side);
+  const update = () => others.forEach((other) => { other.disabled = box.checked; });
+  box.addEventListener("change", update);
+  if (box.checked) update(); // a box the browser kept ticked after "back"
+}
+
+// Choosing pairs: say the level the ticked pairs will be tested at, before they are sent.
+const threshold = document.querySelector("[data-threshold]");
+if (threshold) {
+  const levels = JSON.parse(threshold.dataset.levels);
+  const form = threshold.closest("form");
+  const update = () => {
+    const k = form.querySelectorAll("input[name=pair]:checked").length;
+    threshold.textContent = k
+      ? `You chose ${k} pair${k === 1 ? "" : "s"}: each will be tested at p\u00a0<\u00a0${levels[k - 1]}.`
+      : `Choose one or more pairs. One pair alone would be tested at p\u00a0<\u00a0${levels[0]}.`;
+  };
+  form.addEventListener("change", update);
+  update();
 }
 
 // A run in the background: check quietly every few seconds. The elapsed time is updated
@@ -184,6 +225,25 @@ if (running) {
           if (now && fresh && now.textContent !== fresh.textContent) now.textContent = fresh.textContent;
         }
         document.title = page.title || document.title;
+        setTimeout(poll, 4000);
+      })
+      .catch(() => setTimeout(poll, 8000));
+  setTimeout(poll, 4000);
+}
+
+// Comparisons chosen after the overview run in the background too: the results stay on screen, the
+// progress is updated in place, and the page reloads when a round's status changes.
+const rounds = document.querySelector("[data-poll]");
+if (rounds) {
+  const poll = () =>
+    fetch(location.href, { cache: "no-store" })
+      .then((response) => response.text())
+      .then((html) => {
+        const next = new DOMParser().parseFromString(html, "text/html").querySelector("[data-poll]");
+        if (!next || next.dataset.state !== rounds.dataset.state) return location.reload();
+        const now = rounds.querySelector("[data-elapsed]");
+        const fresh = next.querySelector("[data-elapsed]");
+        if (now.textContent !== fresh.textContent) now.textContent = fresh.textContent;
         setTimeout(poll, 4000);
       })
       .catch(() => setTimeout(poll, 8000));

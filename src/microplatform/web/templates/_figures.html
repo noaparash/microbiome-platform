@@ -2,25 +2,28 @@
    The title is a real heading (screen readers can jump to it, and it wraps on phones);
    the interactive plot drops its own copy of the title. #}
 {# ``folder``: the figures of one taxon drawn by "Look at one taxon" (served from that folder). #}
-{% macro file_url(run_id, folder, name, download=None) -%}
-  {%- if folder -%}{{ url_for('main.taxon_file', run_id=run_id, folder=folder, name=name, download=download) }}
+{# ``round``: (number, index) of a miMic comparison, whose files are served from its own folder. #}
+{% macro file_url(run_id, folder, name, download=None, round=None) -%}
+  {%- if round -%}{{ url_for('main.round_file', run_id=run_id, number=round[0], index=round[1], kind='figures', name=name, download=download) }}
+  {%- elif folder -%}{{ url_for('main.taxon_file', run_id=run_id, folder=folder, name=name, download=download) }}
   {%- else -%}{{ url_for('main.figure_file', run_id=run_id, name=name, download=download) }}{%- endif -%}
 {%- endmacro %}
-{% macro figure_grid(run_id, figs, folder=None) -%}
+{% macro figure_grid(run_id, figs, folder=None, round=None) -%}
+{% set prefix = "fig-r%d-%d-"|format(*round) if round else "fig-" -%}
 <div class="figures{% if figs|length == 1 %} figures-single{% endif %}" data-plotly="{{ url_for('main.plotly_js') }}">
   {% for fig in figs %}
-    <figure class="figure{% if fig.tall %} figure-tall{% endif %}{% if fig.wide %} figure-wide{% endif %}{% if fig.rendered %} figure-rendered{% endif %}" aria-labelledby="fig-{{ fig.name }}">
-      <h4 class="figure-title" id="fig-{{ fig.name }}">{{ fig.title }}</h4>
+    <figure class="figure{% if fig.tall %} figure-tall{% endif %}{% if fig.wide %} figure-wide{% endif %}{% if fig.rendered %} figure-rendered{% endif %}" aria-labelledby="{{ prefix }}{{ fig.name }}">
+      <h4 class="figure-title" id="{{ prefix }}{{ fig.name }}">{{ fig.title }}</h4>
       {% if fig.rendered %}
         {# Drawn by the tool's own code (e.g. miMic's cladogram): its SVG as it is, no interactive version. #}
         <div class="plot">
-          <img src="{{ file_url(run_id, folder, fig.files.svg) }}"
+          <img src="{{ file_url(run_id, folder, fig.files.svg, round=round) }}"
                alt="{{ fig.title }}. {{ fig.caption }}" loading="lazy">
         </div>
       {% else %}
-        <div class="plot" data-plot="{{ file_url(run_id, folder, fig.files.json) }}"
+        <div class="plot" data-plot="{{ file_url(run_id, folder, fig.files.json, round=round) }}"
              data-label="{{ fig.title }}">
-          <img src="{{ file_url(run_id, folder, fig.files.png) }}"
+          <img src="{{ file_url(run_id, folder, fig.files.png, round=round) }}"
                alt="{{ fig.title }}. {{ fig.caption }}" loading="lazy">
         </div>
       {% endif %}
@@ -35,7 +38,7 @@
                          + ([("original_png", fig.original_label ~ " (PNG)")] if fig.files.original_png else [])
                          + ([("original_svg", fig.original_label ~ " (SVG)")] if fig.files.original_svg else []) %}
         {% for fmt, label in formats %}
-          <a href="{{ file_url(run_id, folder, fig.files[fmt], 1) }}">{{ label }}<span class="visually-hidden"> of “{{ fig.title }}”</span></a>{% if not loop.last %} ·{% endif %}
+          <a href="{{ file_url(run_id, folder, fig.files[fmt], 1, round) }}">{{ label }}<span class="visually-hidden"> of “{{ fig.title }}”</span></a>{% if not loop.last %} ·{% endif %}
         {% endfor %}
       </p>
     </figure>
@@ -45,7 +48,8 @@
 
 {# A result table: first rows on the page, the whole table as CSV.
    Numbers are right-aligned under right-aligned headers; text is left-aligned under left-aligned ones. #}
-{% set COLUMN_NAMES = {"p": "p-value"} %}
+{% set COLUMN_NAMES = {"p": "p-value", "group A": "Group A", "group B": "Group B",
+                       "higher in A": "Higher in A", "higher in B": "Higher in B"} %}
 {% macro result_table(table, label, hide=("taxon",)) -%}
 <div class="table-scroll" role="region" aria-label="{{ label }}" tabindex="0">
   <table class="data data-results">

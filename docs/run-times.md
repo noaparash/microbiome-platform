@@ -70,3 +70,25 @@ matter are the lab server's, to be measured after deployment.
 | iMic | cached (0 s) | **> 60 min** (stopped) | **> 60 min** | at least 2.36 GB |
 | GIMIC | cached (0 s) | **> 60 min** (stopped) | **> 60 min** | at least 7.69 GB |
 | LOCATE | 21.8 min | 7.9 min | 29.7 min | 2.19 GB |
+
+## miMic by table size (two groups)
+
+Tables made from the FRANZOSA data (Crohn's disease against controls, 144 samples), keeping the most prevalent
+taxa. The whole analysis through the package, preprocessing included, on one shared server (measured once each,
+December 2026). The full table (about 56,000 taxa, 220 samples, three groups) took hours: its overview of the three
+pairs about 35 minutes, miMic's test about 57 minutes, in earlier measurements. Times grow faster than the number
+of taxa, which is why the platform warns before miMic runs on a table with 10,000 or more bacteria.
+
+| Taxa in the table | Minutes | Peak memory |
+|---|---|---|
+| 1,000 | 1.8 | 1.4 GB |
+| 3,000 | 5.7 | 1.7 GB |
+| 8,000 | 22.6 | 2.4 GB |
+
+**The full table, measured again** (about 56,000 taxa, three groups, one comparison planned; without the
+interaction network): overview about 36 minutes, miMic's test about 57 minutes, drawing about 4 hours 40 minutes
+(the RP/SP check about 4 hours 15 minutes of it), 6 hours 20 minutes in all, peak memory 10.9 GB. miMic's test
+**finished**, and its **tree was not drawn**: miMic's own drawing code stopped with an error (`IndexError` in
+`creare_tree_view`, mimic-da 1.0.1, unchanged). The version measured then lost the results; the platform now shows
+them without the tree, with a message saying so. That behaviour was tested on small tables with the same kind of
+failure; the full table was not run again with it.

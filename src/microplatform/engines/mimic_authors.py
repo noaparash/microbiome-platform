@@ -95,6 +95,11 @@ ADJUSTMENTS = {
             "matplotlib's settings are restored after the run (miMic changes them globally).",
     "no_window": "miMic opens the tree in an interactive window (ete3 show) before saving it; without a "
                  "screen that window is skipped (the saved files are unchanged).",
+    "no_interactions": "Only when asked for (compatible(skip_interactions=True)), which the website's engine does and "
+                       "this bundle does not: miMic's interaction network (build_interactions, which only writes "
+                       "plots/interaction.png) is not computed. It goes through every pair of the taxa found, so on a "
+                       "table with thousands of taxa it takes hours; the website shows and delivers no such file. "
+                       "Nothing else reads its result (the tables, the tree, RP/SP and the random numbers are the same).",
     "offscreen": "Qt draws offscreen (QT_QPA_PLATFORM=offscreen), as miMic forces the Qt5Agg backend.",
 }
 
@@ -200,8 +205,9 @@ CALLS = {
 
 
 @contextlib.contextmanager
-def compatible():
-    """The ``ADJUSTMENTS``, applied to miMic's module only for the duration of a run."""
+def compatible(skip_interactions: bool = False):
+    """The ``ADJUSTMENTS``, applied to miMic's module only for the duration of a run. ``skip_interactions``:
+    also leave out the interaction network (``no_interactions``); the authors' bundle never asks for it."""
     os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
     load_mimic()
     import ete3
@@ -212,7 +218,8 @@ def compatible():
 
     seen: dict = {}
     saved = {"stats": mt.stats, "cm": mt.cm, "creare_tree_view": mt.creare_tree_view,
-             "calculate_rsp": mt.calculate_rsp, "plot_rp_sp_anova_p": mt.plot_rp_sp_anova_p, "mpl": mt.mpl}
+             "calculate_rsp": mt.calculate_rsp, "plot_rp_sp_anova_p": mt.plot_rp_sp_anova_p, "mpl": mt.mpl,
+             "build_interactions": mt.build_interactions}
     show, render, index_ne = ete3.TreeNode.show, ete3.TreeNode.render, pd.Index.__ne__
 
     class Stats(types.ModuleType):
@@ -252,9 +259,11 @@ def compatible():
     def rp_sp_plot(df, mixed, save):
         seen["rp_sp_plotted"] = (df.copy(), mixed)
         out = saved["plot_rp_sp_anova_p"](df, mixed, save)
+        seen.setdefault("written", set()).add(f"{RP_SP_FIGURE}.png")  # written whole: a failure later keeps it
         # The figure miMic just saved as .png; no date and fixed element ids, so the same run gives the same file.
         with matplotlib.rc_context({"svg.hashsalt": RP_SP_FIGURE}):
             matplotlib.pyplot.gcf().savefig(f"{save}/{RP_SP_FIGURE}.svg", metadata={"Date": None})
+        seen["written"].add(f"{RP_SP_FIGURE}.svg")
         return out
 
     def old_truth(self, other):
@@ -274,6 +283,7 @@ def compatible():
             tree_style.arc_span = TREE_ARC_SPAN
         out = render(self, file_name, *args, tree_style=deepcopy(tree_style), **kwargs)
         stem, _, ext = str(file_name).rpartition(".")
+        seen.setdefault("written", set()).add(f"{Path(stem).name}.{ext}")
         for other in TREE_FORMATS:
             if other == ext:
                 continue
@@ -281,6 +291,7 @@ def compatible():
             # (73,630 px square on a 64-taxon tree). 180 mm at 300 dpi = the reference's 2,125 px.
             size = dict(w=TREE_PNG_MM, units="mm", dpi=TREE_PNG_DPI) if other == "png" else {}
             render(self, f"{stem}.{other}", *args, tree_style=deepcopy(tree_style), **{**kwargs, **size})
+            seen["written"].add(f"{Path(stem).name}.{other}")
         return out
 
     def tree_view(*args, **kwargs):
@@ -296,6 +307,8 @@ def compatible():
 
     mt.stats, mt.cm, mt.mpl = Stats("stats"), Colormaps("cm"), Matplotlib("matplotlib")
     mt.creare_tree_view, mt.calculate_rsp, mt.plot_rp_sp_anova_p = tree_view, rsp, rp_sp_plot
+    if skip_interactions:
+        mt.build_interactions = lambda *args, **kwargs: None
     ete3.TreeNode.show = lambda self, *a, **k: None
     try:
         with matplotlib.rc_context():  # miMic sets fonts globally (mpl.rc); restore them afterwards

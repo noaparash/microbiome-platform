@@ -36,6 +36,7 @@ import os
 import re
 import shutil
 import warnings
+from datetime import datetime, timezone
 from importlib.metadata import version
 from pathlib import Path
 
@@ -44,7 +45,7 @@ import pandas as pd
 from microplatform.core.contract import RANK_SEPARATOR, Dataset
 from microplatform.core.preprocessing import SPECIES
 from microplatform.core.errors import UserFacingError
-from microplatform.engines.base import Engine, EngineResult
+from microplatform.engines.base import Engine, EngineResult, Round, report_progress
 from microplatform.engines.labels import native_tag
 from microplatform.reports.figures import ACCENT, CONTRAST, Figure, RenderedFigure
 
@@ -164,72 +165,216 @@ class MimicEngine(Engine):
     goal = "differ"
     requires = frozenset({"counts", "labels"})
 
+    def resolve(self, choices):
+        """The usual choices, plus the planned comparison (``mimic_contrast.parse_planned``), which only
+        appears when one was given: a run without it keeps exactly the choices it always had."""
+        from microplatform.engines.mimic_contrast import parse_planned
+        choices = dict(choices or {})
+        planned = parse_planned(choices.pop("planned", None), datetime.now(timezone.utc).isoformat(timespec="microseconds"))
+        resolved = super().resolve(choices)
+        if planned:
+            resolved["planned"] = planned
+        return resolved
+
+    def check_choices(self, labels, label_kind, choices):
+        """Refuse a planned comparison the labels cannot give, before anything runs."""
+        planned = (choices or {}).get("planned")
+        if not planned:
+            return
+        from microplatform.engines.mimic_contrast import contrast_threshold, planned_contrast
+        if label_kind != "categorical" or labels is None:
+            raise UserFacingError("A planned comparison is for labels with three or more groups.",
+                                  "Remove the planned comparison, or use a labels file with three or more groups.")
+        contrast_threshold([planned_contrast(planned)], labels, planned=True)  # the same refusals as running it
+
     def run(self, data: Dataset, work_dir: Path, choices: dict[str, str] | None = None) -> EngineResult:
         if data.labels is None:
             raise UserFacingError("miMic needs a labels file.", "Add a labels file in the Plan step.")
+        if data.label_kind == "categorical":
+            return self._run_groups(data, work_dir, choices or {})
         if data.label_kind not in EVALS:
             raise UserFacingError(
-                "miMic can compare two groups or test a continuous label, but not three or more groups yet.",
-                "Combine your groups into two (for example, each group against the rest), "
-                "or use a continuous label.",
+                "miMic can compare two groups or test a continuous label, but not this kind of label.",
+                "Use two groups, three or more groups, or a continuous label.",
             )
         tag, coding = native_tag(data.labels, data.label_kind)
-        features, constant = drop_constant_features(data.features.loc[tag.index], data.features)
-        if features.empty:
-            raise UserFacingError("Every taxon has the same value in all the labelled samples, so there is "
-                                  "nothing miMic can test.", "Check that the right table was uploaded.")
-        test = EVALS[data.label_kind]
-        apply_mimic, apply_nested_anova = load_mimic()
+        return run_mimic(data.features, tag, coding, data.label_kind, data.settings.taxonomy_level, work_dir)
 
-        work_dir = Path(work_dir)
-        images = work_dir / "images"
-        images.mkdir(parents=True, exist_ok=True)
-        for leftover in _TOOL_FILES:
-            (work_dir / leftover).unlink(missing_ok=True)
+    def _run_groups(self, data: Dataset, work_dir: Path, choices: dict) -> EngineResult:
+        """Three or more groups: the overview of every pair, then the planned comparison if there is one.
 
-        with contextlib.chdir(work_dir), _quiet():
-            try:
-                start, samba_output = apply_mimic(
-                    str(images), tag, eval=test, sis=SISTER_CORRECTION, correct_first=CORRECT_FIRST,
-                    threshold_p=THRESHOLD_P, processed=features, apply_samba=True, save=False,
-                )
-            except IndexError as exc:
-                ranks = tree_ranks(features.columns)
-                if ranks <= SHALLOWEST_SAFE_RANKS and _failed_going_deeper(exc):
-                    raise _too_shallow(ranks, data.settings.taxonomy_level) from exc
-                raise  # any other IndexError is not this known limit: let it surface as the bug it is
-            levels = apply_nested_anova(samba_output, str(images), tag, mode="plot", eval=test,
-                                        threshold_p=THRESHOLD_P)
+        The overview is miMic's leaf test and a plain test per level for every pair (``mimic_groups``);
+        the planned comparison is miMic itself on that comparison, stored as round 0.
+        """
+        from microplatform.engines.mimic_contrast import contrast_threshold, planned_contrast, run_contrast
+        from microplatform.engines.mimic_groups import BASIS_LEAVES, LEAVES, group_overview
 
-        found = _significant_taxa(work_dir, start, data.label_kind, coding)
-        # miMic's result is its tree test (the authors' just_mimic.csv). Taxa that only the plain leaf
-        # test finds (their u_test_without_mimic.csv) are the baseline miMic is compared with: kept apart.
-        hits = found[found["found_by"] != LEAF_ONLY].reset_index(drop=True)
-        leaf_only = found[found["found_by"] == LEAF_ONLY].reset_index(drop=True)
-        apriori = _apriori_table(levels)
-        below_species = data.settings.taxonomy_level < SPECIES
-        drawn, rp_sp = ([], None) if below_species else _authors_plots(
-            work_dir, images, samba_output, tag, start, test, found, data.label_kind, coding)
-        not_drawn = "not drawn (species level only)" if below_species else "not drawn (no significant taxa)"
+        report_progress("Overview of every pair of groups")
+        overview_started = datetime.now(timezone.utc).isoformat(timespec="microseconds")
+        overview = group_overview(
+            data.features, data.labels,
+            progress=lambda done, total: report_progress(f"Overview: pair {done} of {total}"))
+        tables = {"overview_nodes": overview.nodes, "overview_pairs": overview.pairs,
+                  "overview_counts": overview.counts}
+        leaves = overview.counts[overview.counts["level"] == LEAVES]
+        summary = [f"Compared {len(overview.groups)} groups ({', '.join(f'{g}: {n}' for g, n in overview.groups.items())}) "
+                   f"in every pair, at p < {overview.alpha:g} after the false-discovery correction inside each pair and level."]
+        for row in leaves.itertuples():
+            summary.append(f"{row.group_a} vs {row.group_b}: {row.significant} of {row.tested} leaf taxa differ "
+                           f"({row.higher_in_a} higher in {row.group_a}, {row.higher_in_b} higher in {row.group_b}).")
+        summary += list(overview.notes)
+
+        planned = choices.get("planned") or []
+        contrast = planned_contrast(planned)
+        rounds = []
+        if contrast:
+            threshold = contrast_threshold([contrast], data.labels, planned=True)
+            report_progress(f"miMic on the planned comparison: {contrast.name_a} vs {contrast.name_b}")
+            result = run_contrast(data, contrast, threshold, Path(work_dir) / "rounds" / "0" / "1")
+            info = {"round": 0, "kind": "planned", "declared_at": planned[0]["declared_at"], "declared_by": planned[0]["declared_by"], "status": "done",
+                    "finished_at": datetime.now(timezone.utc).isoformat(timespec="microseconds"),
+                    "pairs": [{"side_a": list(contrast.side_a), "side_b": list(contrast.side_b)}], "completed": [1],
+                    "threshold": threshold.value, "threshold_reason": threshold.reason}
+            rounds.append(Round(0, info, result))
+            summary.append(_planned_line(contrast, result))
+        else:
+            summary.append("No comparison was planned, so miMic's tree test was not run. Choose pairs from the overview to run it.")
         return EngineResult(
-            summary=_summary(start, hits, leaf_only, apriori, data.label_kind, coding, test) + _constant_note(constant),
-            rendered=drawn,
-            figures=[f for f in (_taxa_figure(hits, data.label_kind, coding), rp_sp) if f],
-            tables={"significant_taxa": hits, "leaf_test_only": leaf_only, "apriori_test": apriori},
-            highlight=("significant_taxa", "Most significant taxa (miMic)") if not hits.empty else None,
-            figure_note=SPECIES_ONLY_PLOTS if below_species else None,
-            record={
-                "tool": "miMic", "package": "mimic-da", "version": version("mimic-da"),
-                "test": {"man": "Mann-Whitney (binary)", "corr": "Spearman (continuous)"}[test],
-                "eval": test, "threshold_p": THRESHOLD_P, "sister_correction": SISTER_CORRECTION,
-                "correct_first": CORRECT_FIRST, "samples": len(tag), "label_coding": coding,
-                "constant_taxa_removed": constant, "constant_tolerance": CONSTANT_TOLERANCE,
-                "post_hoc_start": str(start), "significant_taxa": len(hits), "leaf_test_only": len(leaf_only),
-                "authors_plots": PLOT_CALL if drawn else not_drawn,
-                "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
-                "plot_seed": PLOT_SEED,
-            },
-        )
+            summary=summary,
+            notes=[f"Leaf level ({BASIS_LEAVES}) matches miMic's own leaf test. The other levels are a plain test "
+                   "per level, not miMic's tree test."],
+            figures=_overview_figures(overview),
+            tables=tables, rounds=rounds,
+            record={"tool": "miMic", "package": "mimic-da", "version": version("mimic-da"),
+                    "extension": "platform", "mode": "overview of groups", "overview_started_at": overview_started,
+                    "groups": overview.groups, "alpha": overview.alpha,
+                    "constant_tolerance": CONSTANT_TOLERANCE,
+                    "constant_taxa_removed": {f"{a} vs {b}": names for (a, b), names in overview.dropped.items()},
+                    "planned": planned, "rounds": [r.info for r in rounds]})
+
+
+def _overview_figures(overview) -> list[Figure]:
+    """One barplot per level of the overview: how many taxa differ in each pair of groups. The pairs are in
+    the groups' order, the same at every level, and the bars are one neutral colour (blue and red mean the
+    two sides of a comparison, in miMic's trees)."""
+    from microplatform.engines.mimic_groups import LEAVES
+
+    names = list(overview.groups)
+    every = [(a, b) for i, a in enumerate(names) for b in names[i + 1:]]
+    series = "Taxa that differ"
+    out = []
+    present = [level for level in (LEAVES, "phylum", "class", "order", "family", "genus", "species")
+               if level in set(overview.counts["level"])]
+    for level in present:
+        part = overview.counts[overview.counts["level"] == level].set_index(["group_a", "group_b"])
+        rows = [[f"{a} vs {b}", int(part["significant"].get((a, b), 0)), series,
+                 int(part["higher_in_a"].get((a, b), 0)), int(part["higher_in_b"].get((a, b), 0)),
+                 int(part["tested"].get((a, b), 0))] for a, b in every]
+        data = pd.DataFrame(rows, columns=["pair", "differ", "series", "higher_in_A", "higher_in_B", "tested"])
+        what = "miMic's leaf test" if level == LEAVES else f"a plain per-level test at {level} level"
+        name = "leaves" if level == LEAVES else f"{level} level"
+        out.append(Figure(
+            name=f"mimic_overview_{level}", title=f"Taxa that differ between each pair of groups ({name})",
+            caption=(f"For every pair of groups, the number of taxa that differ by {what} (p < {overview.alpha:g} "
+                     "after the false-discovery correction inside that pair). Platform extension; miMic's gate "
+                     "(a-priori) test is not part of this overview."),
+            data=data, kind="grouped_barh", x="differ", y="pair", color_by="series", colors=((series, "#57534e"),),
+            x_label="Taxa that differ", y_label="", section="findings",
+            hover="%{customdata[0]}: %{x:,} taxa differ<extra></extra>",
+        ))
+    return out
+
+
+def _planned_line(contrast, result: EngineResult) -> str:
+    """One sentence on what miMic found on the planned comparison, saying when its gate did not pass."""
+    tree, leaf = len(result.tables["significant_taxa"]), len(result.tables["leaf_test_only"])
+    head = f"The comparison you planned, {contrast.name_a} vs {contrast.name_b}, was run with miMic (round 0): "
+    alone = f"The leaf test alone found {leaf} taxa; they are listed separately as 'leaf test only', not as miMic's result."
+    if not result.tables["apriori_test"]["significant"].any():
+        return head + "miMic's a-priori test did not pass, so its tree test did not run (0 taxa). " + alone
+    # miMic gives the same answer ("noAnova") when the gate passed and its tree test then found nothing
+    if result.record["post_hoc_start"] in ("noAnova", "nosignificant"):
+        return (head + "miMic's a-priori test passed, but its tree test found no significant taxa starting from "
+                "kingdom, phylum or class (0 taxa). " + alone)
+    extra = f"; the leaf test alone found {leaf} more (listed separately)" if leaf else ""
+    return head + f"{tree} taxa by miMic's tree test{extra}."
+
+
+def run_mimic(features: pd.DataFrame, tag: pd.DataFrame, coding: dict[str, str], kind: str, taxonomy_level: int,
+              work_dir: Path, threshold: float = THRESHOLD_P, threshold_note: str = "") -> EngineResult:
+    """miMic on one label (two groups coded 0/1, or a continuous one) at one significance threshold.
+
+    ``features`` is the table over all samples; ``tag`` (one column) says which samples are tested.
+    ``threshold`` goes to miMic as its ``threshold_p``; ``threshold_note`` says why, when it is not
+    simply the authors' default, and is written beside the threshold in the texts.
+    """
+    features, constant = drop_constant_features(features.loc[tag.index], features)
+    if features.empty:
+        raise UserFacingError("Every taxon has the same value in all the labelled samples, so there is "
+                              "nothing miMic can test.", "Check that the right table was uploaded.")
+    test = EVALS[kind]
+    apply_mimic, apply_nested_anova = load_mimic()
+
+    # The threshold as the texts show it (rounded), with its reason if there is one.
+    shown = f"p < {threshold:.3g}" + (f", {threshold_note}" if threshold_note else "")
+
+    work_dir = Path(work_dir)
+    images = work_dir / "images"
+    images.mkdir(parents=True, exist_ok=True)
+    for leftover in _TOOL_FILES:
+        (work_dir / leftover).unlink(missing_ok=True)
+
+    with contextlib.chdir(work_dir), _quiet():
+        try:
+            start, samba_output = apply_mimic(
+                str(images), tag, eval=test, sis=SISTER_CORRECTION, correct_first=CORRECT_FIRST,
+                threshold_p=threshold, processed=features, apply_samba=True, save=False,
+            )
+        except IndexError as exc:
+            ranks = tree_ranks(features.columns)
+            if ranks <= SHALLOWEST_SAFE_RANKS and _failed_going_deeper(exc):
+                raise _too_shallow(ranks, taxonomy_level) from exc
+            raise  # any other IndexError is not this known limit: let it surface as the bug it is
+        levels = apply_nested_anova(samba_output, str(images), tag, mode="plot", eval=test,
+                                    threshold_p=threshold)
+        levels, gate_row_added = _with_species_row(levels, apply_nested_anova, samba_output, images, tag, test,
+                                                   threshold)
+
+    found = _significant_taxa(work_dir, start, kind, coding)
+    # miMic's result is its tree test (the authors' just_mimic.csv). Taxa that only the plain leaf
+    # test finds (their u_test_without_mimic.csv) are the baseline miMic is compared with: kept apart.
+    hits = found[found["found_by"] != LEAF_ONLY].reset_index(drop=True)
+    leaf_only = found[found["found_by"] == LEAF_ONLY].reset_index(drop=True)
+    apriori = _apriori_table(levels, threshold)
+    below_species = taxonomy_level < SPECIES
+    drawn, rp_sp, failure = ([], None, None) if below_species else _authors_plots(
+        work_dir, images, samba_output, tag, start, test, found, kind, coding, threshold, shown)
+    not_drawn = "not drawn (species level only)" if below_species else "not drawn (no significant taxa)"
+    if failure:
+        not_drawn = "not drawn (miMic's drawing code failed; see plot_failure)"
+    return EngineResult(
+        summary=_summary(start, hits, leaf_only, apriori, kind, coding, test, shown) + _constant_note(constant),
+        notes=_failure_notes(failure),
+        rendered=drawn,
+        figures=[f for f in (_taxa_figure(hits, kind, coding, shown), rp_sp) if f],
+        tables={"significant_taxa": hits, "leaf_test_only": leaf_only, "apriori_test": apriori},
+        highlight=("significant_taxa", "Most significant taxa (miMic)") if not hits.empty else None,
+        figure_note=SPECIES_ONLY_PLOTS if below_species else None,
+        record={
+            "tool": "miMic", "package": "mimic-da", "version": version("mimic-da"),
+            "test": {"man": "Mann-Whitney (binary)", "corr": "Spearman (continuous)"}[test],
+            "eval": test, "threshold_p": threshold, "sister_correction": SISTER_CORRECTION,
+            "correct_first": CORRECT_FIRST, "samples": len(tag), "label_coding": coding,
+            "constant_taxa_removed": constant, "constant_tolerance": CONSTANT_TOLERANCE,
+            "post_hoc_start": str(start), "significant_taxa": len(hits), "leaf_test_only": len(leaf_only),
+            "authors_plots": PLOT_CALL if drawn else not_drawn,
+            "rp_sp_check": RP_SP_RECORD if rp_sp else not_drawn,
+            "plot_seed": PLOT_SEED,
+            **({"authors_plots_skipped": SKIPPED_PLOTS} if drawn or failure else {}),
+            **({"plot_failure": failure} if failure else {}),
+            **({"apriori_species_row": SPECIES_ROW_RECORD} if gate_row_added else {}),
+        },
+    )
 
 
 # miMic's own figures are drawn by the authors' own code: their whole plot mode,
@@ -239,17 +384,24 @@ class MimicEngine(Engine):
 # the seed; the cladogram and the tables do not. tests/test_reproduction.py compares both figures byte for
 # byte with mimic_authors.run_bundle.
 PLOT_SEED = 42
+SKIPPED_PLOTS = ("plots/interaction.png (build_interactions): not computed, because no file of the platform shows it "
+                 "and it takes hours on a table with thousands of taxa; ADJUSTMENTS['no_interactions']")
 PLOT_CALL = ("mimic_da.apply_mimic(mode='plot') (seed 42): plot_rp_sp_anova_p -> plots/tax_vs_rp_sp_anova_p.png "
              "and calculate_all_imgs_tag_corr(mode='plot', colorful=True) -> creare_tree_view (ete3), unchanged, "
              "with engines/mimic_authors.ADJUSTMENTS; matplotlib draws without a screen (Agg)")
 
 
 def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame, start, test: str,
-                   hits: pd.DataFrame, kind: str, coding: dict) -> tuple[list[RenderedFigure], Figure | None]:
+                   hits: pd.DataFrame, kind: str, coding: dict, threshold: float,
+                   shown: str) -> tuple[list[RenderedFigure], Figure | None, dict | None]:
     """miMic's plot mode: its cladogram (as drawn), and its RP vs SP check redrawn in the platform's style
-    with the authors' own drawing beside it (nothing if nothing is significant)."""
+    with the authors' own drawing beside it (nothing if nothing is significant).
+
+    This runs after miMic's test, whose results are already in hand. If the authors' code fails here, the run
+    is not lost: what was drawn before the failure is returned, with a description of the failure (the third
+    value; None when nothing failed). The full traceback goes to the log."""
     if start == "nosignificant" or hits.empty:
-        return [], None
+        return [], None, None
     import random
 
     import numpy as np
@@ -263,22 +415,26 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
 
     backend = plt.get_backend()
     plt.switch_backend("Agg")  # the authors' plot mode opens windows (plt.show); here it only saves files
+    error, seen = None, {}
     try:
-        with compatible() as seen, contextlib.chdir(work_dir), _quiet():
+        with compatible(skip_interactions=True) as seen, contextlib.chdir(work_dir), _quiet():
             random.seed(PLOT_SEED)
             np.random.seed(PLOT_SEED)
             apply_mimic(
                 str(images), tag, eval=test, sis=SISTER_CORRECTION, correct_first=CORRECT_FIRST, mode="plot",
-                tax=start, threshold_p=THRESHOLD_P, THRESHOLD_edge=THRESHOLD_EDGE, colorful=COLORFUL,
+                tax=start, threshold_p=threshold, THRESHOLD_edge=THRESHOLD_EDGE, colorful=COLORFUL,
                 samba_output=samba_output, save=False,
             )
+    except Exception as exc:  # only the drawing: the test's own errors are raised before this function
+        error = exc
     finally:
         plt.close("all")
         with contextlib.suppress(Exception):
             plt.switch_backend(backend)
+    written = seen.get("written", set())  # the files drawn to the end (a failure can leave a half-written one)
     drawn = []
     svg, png = plots / "correlations_tree.svg", plots / "correlations_tree.png"
-    if svg.exists() and png.exists():
+    if {svg.name, png.name} <= written and svg.exists() and png.exists():
         if kind == "binary":
             colours = f"blue: higher in '{coding['1']}', red: higher in '{coding['0']}'"
         else:
@@ -289,8 +445,11 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
             caption=("The taxonomy tree of the taxa miMic found, drawn by miMic itself. Each marker is a taxon; "
                      f"its colour gives the direction ({colours}). Shape: sphere = found by miMic's tree test and "
                      "by testing the leaf on its own, circle = the tree test only, square = the leaf test only "
-                     "(not miMic's result; listed separately). The background colour shows each taxon's family. "
-                     f"{MIMIC_RESULT}"),
+                     "(not miMic's result; listed separately). Circles without a name are taxa at higher levels on the "
+                     "path to a taxon that was found: miMic's tree test went down through them (p below the threshold "
+                     "at that step). The tables list the end of each path, as the authors' result files do. "
+                     "The background colour shows each taxon's family. "
+                     f"{_mimic_result(shown)}"),
             details=("Drawn by mimic-da's own tree drawing (calculate_all_imgs_tag_corr, mode 'plot', then "
                      "creare_tree_view, ete3). A marker's size grows with -log10(p); for readability every marker is "
                      "capped at a small size (as in the lab's reference tree), so most look the same, and the circle "
@@ -298,21 +457,63 @@ def _authors_plots(work_dir: Path, images: Path, samba_output, tag: pd.DataFrame
                      "miMic's. Data (CSV): every taxon on the tree, with what found it (column found_by)."),
             svg=svg, png=png, data=hits,
         ))
-    else:
+    elif error is None:
         log.warning("miMic did not draw its cladogram in %s", plots)
     svg, png = plots / f"{RP_SP_FIGURE}.svg", plots / f"{RP_SP_FIGURE}.png"
     rp_sp = None
     if "rp_sp_plotted" in seen:
         table, mixed = seen["rp_sp_plotted"]
-        originals = tuple((fmt, path) for fmt, path in (("png", png), ("svg", svg)) if path.exists())
+        originals = tuple((fmt, path) for fmt, path in (("png", png), ("svg", svg))
+                          if path.name in written and path.exists())
         rp_sp = _rp_sp_figure(_rp_sp_table(table, mixed), mixed, originals)
-    else:
+    elif error is None:
         log.warning("miMic did not compute its RP vs SP check in %s", plots)
-    return drawn, rp_sp
+    if error is None:
+        return drawn, rp_sp, None
+    failure = _describe_failure(error, [name for name, figure in ((TREE_NAME, drawn), (RP_SP_NAME, rp_sp))
+                                        if not figure])
+    log.error("miMic's drawing code failed (%s in %s); the test results are kept", failure["error"],
+              failure["raised_in"], exc_info=error)
+    return drawn, rp_sp, failure
+
+
+TREE_NAME, RP_SP_NAME = "tree (cladogram)", "real-vs-shuffled figure"
+
+
+def _describe_failure(error: BaseException, missing: list[str]) -> dict:
+    """What the record keeps of a failed drawing: the error's type, the authors' function it came out of
+    (the innermost frame inside mimic-da), the function that raised it, and which figures are missing."""
+    import mimic_da
+
+    package = Path(mimic_da.__file__).resolve().parent
+    function = raised_in = None
+    tb = error.__traceback__
+    while tb is not None:
+        code = tb.tb_frame.f_code
+        raised_in = code.co_name
+        if package in Path(code.co_filename).resolve().parents:
+            function = code.co_name
+        tb = tb.tb_next
+    return {"stage": "miMic's plot mode (drawing)", "error": type(error).__name__, "function": function,
+            "raised_in": raised_in, "not_drawn": missing}
+
+
+def _failure_notes(failure: dict | None) -> list[str]:
+    """The message to the user, shown with the results. Nothing if every figure was drawn."""
+    if not failure or not failure["not_drawn"]:
+        return []
+    missing = failure["not_drawn"]
+    return [f"miMic's {' and '.join(missing)} {'was' if len(missing) == 1 else 'were'} not drawn, because miMic's "
+            "own code failed while drawing. The test results are complete: the findings and the tables are not "
+            "affected."]
 
 
 REAL, SHUFFLED = "Real labels (RP)", "Shuffled labels (SP)"
-MIMIC_RESULT = "miMic's result: a statistical test (p < 0.05, with miMic's FDR correction among sister taxa)."
+def _mimic_result(shown: str) -> str:
+    return f"miMic's result: a statistical test ({shown}, with miMic's FDR correction among sister taxa)."
+
+
+MIMIC_RESULT = _mimic_result(f"p < {THRESHOLD_P:g}")  # at the authors' default threshold
 
 RP_SP_RECORD = {
     "what": "miMic's RP vs SP check: for each taxonomic level the tree test can start from, the number of "
@@ -406,14 +607,38 @@ def _index_of(path: Path) -> set:
     return set(pd.read_pickle(path).index) if path.exists() else set()
 
 
-def _apriori_table(levels: pd.DataFrame) -> pd.DataFrame:
+SPECIES_ROW_RECORD = ("added from apply_nested_anova(mode='test'): the a-priori test passed at species level only, and "
+                      "the authors' plot-mode table has no species row (mimic-da 1.0.1, unchanged)")
+
+
+def _with_species_row(levels: pd.DataFrame, apply_nested_anova, samba_output, images: Path, tag: pd.DataFrame,
+                      test: str, threshold: float) -> tuple[pd.DataFrame, bool]:
+    """The a-priori table with its species row, when that row is the only one that passed.
+
+    miMic's gate tests one level per row of the image (root, then kingdom ... species: eight rows). In plot mode
+    the authors' table has rows 1-7 only, so the eighth is silently dropped. miMic's own run (test mode) does use
+    it, so a gate that passed at species only would be reported as "no link at any level". If no listed level is
+    significant, the test-mode P (their function, unchanged: it stops at the first level that passes, so here
+    it reaches the last one) is asked for, and added if it passed. Returns (table, whether a row was added)."""
+    row = samba_output[0].shape[1]  # the number of the last level the gate tests
+    if row in levels.index or (pd.to_numeric(levels["nested-p"], errors="coerce") < threshold).any():
+        return levels, False
+    p = apply_nested_anova(samba_output, str(images), tag, mode="test", eval=test, threshold_p=threshold)
+    if not p < threshold:
+        return levels, False
+    levels = levels.copy()
+    levels.loc[row] = p
+    return levels, True
+
+
+def _apriori_table(levels: pd.DataFrame, threshold: float) -> pd.DataFrame:
     p = pd.to_numeric(levels["nested-p"], errors="coerce").dropna()
     names = [_LEVELS[i - 1] if 0 < i <= len(_LEVELS) else f"Level {i}" for i in p.index]
     return pd.DataFrame({
         "level": names,
         "p": p.to_numpy(),
         "minus_log10_p": [-math.log10(max(v, 1e-300)) for v in p],
-        "significant": p.to_numpy() < THRESHOLD_P,
+        "significant": p.to_numpy() < threshold,
     })
 
 
@@ -457,7 +682,7 @@ def _constant_note(constant: list[str]) -> list[str]:
 
 
 def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.DataFrame, kind: str,
-             coding: dict, test: str) -> list[str]:
+             coding: dict, test: str, shown: str) -> list[str]:
     lines = []
     if coding and set(coding.values()) != {"0", "1"}:
         lines.append(f"The two groups were coded 0 = '{coding['0']}' and 1 = '{coding['1']}'.")
@@ -471,11 +696,11 @@ def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.Dat
     else:
         lines.append("The a-priori test found no link at any taxonomic level, so only the leaf-level test was applied.")
     if hits.empty:
-        lines.append(f"miMic's tree test found no significant taxa (p < {THRESHOLD_P:g}).")
+        lines.append(f"miMic's tree test found no significant taxa ({shown}).")
     else:
         counts = hits["direction"].value_counts()
         parts = ", ".join(f"{n} {d}" for d, n in counts.items())
-        lines.append(f"{len(hits)} taxa are significant by miMic's tree test (p < {THRESHOLD_P:g}): {parts}.")
+        lines.append(f"{len(hits)} taxa are significant by miMic's tree test ({shown}): {parts}.")
     if not leaf_only.empty:
         plain = {"man": "a Mann-Whitney test", "corr": "a Spearman correlation"}.get(test, "a plain test")
         lines.append(f"Testing each leaf on its own ({plain}, without the tree) found {len(leaf_only)} more "
@@ -485,7 +710,7 @@ def _summary(start, hits: pd.DataFrame, leaf_only: pd.DataFrame, apriori: pd.Dat
     return lines
 
 
-def _taxa_figure(hits: pd.DataFrame, kind: str, coding: dict) -> Figure | None:
+def _taxa_figure(hits: pd.DataFrame, kind: str, coding: dict, shown_threshold: str) -> Figure | None:
     if hits.empty:
         return None
     top = hits.head(TOP_TAXA)[["name", "statistic", "p", "direction", "taxon"]]
@@ -507,7 +732,7 @@ def _taxa_figure(hits: pd.DataFrame, kind: str, coding: dict) -> Figure | None:
     return Figure(
         name="mimic_significant_taxa", title=title,
         caption=f"Each bar is one taxon miMic found ({shown} of {len(hits)}), most significant at the top. "
-                f"{reading} Every taxon with its p-value is in the table download. {MIMIC_RESULT}",
+                f"{reading} Every taxon with its p-value is in the table download. {_mimic_result(shown_threshold)}",
         details=details,
         data=top, kind="barh", x="statistic", y="name", x_label=x_label, y_label="",
         color_by="direction", section="findings",

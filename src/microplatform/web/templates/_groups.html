@@ -1,0 +1,125 @@
+{# miMic with three or more groups: the overview of every pair, choosing pairs from it, and the rounds.
+   Everything shown is worked out by the package (view.groups); this only lays it out. #}
+{% from "_figures.html" import figure_grid, result_table %}
+{% set groups = view.groups %}
+{% set level = groups.level(requested_level) %}
+{% set STATUS = groups.status_words %}
+
+<section class="groups section-break" id="overview" aria-labelledby="groups-heading">
+  <h3 id="groups-heading">Overview of every pair of groups <span class="badge">{{ groups.extension_label }}</span></h3>
+  <p class="extension-note">{{ groups.extension_note }}</p>
+  <p class="muted">{% for name, size in groups.sizes.items() %}{{ name }}: {{ size|count }} samples{{ " · " if not loop.last }}{% endfor %}</p>
+
+  <nav class="level-switch" aria-label="Level of the overview">
+    <span>Show the overview at:</span>
+    {% for name in groups.levels %}
+      {% set text = "Leaves (miMic leaf test)" if name == "leaves" else name|capitalize ~ " (per-level test)" %}
+      {% if name == level %}
+        <strong aria-current="true">{{ text }}</strong>
+      {% else %}
+        <a href="{{ url_for('main.analysis', run_id=view.run.id, level=name) }}#overview">{{ text }}</a>
+      {% endif %}
+    {% endfor %}
+  </nav>
+  {{ figure_grid(view.run.id, view.group_figure(level)) }}
+  {{ result_table(groups.counts_at(level), "Taxa that differ between each pair of groups") }}
+</section>
+
+<section class="choose section-break" id="choose" aria-labelledby="choose-heading">
+  <h3 id="choose-heading">Run miMic on pairs from the overview</h3>
+  <p>A pair you choose after seeing the chart is tested at a stricter level: 0.05 × (pairs chosen together ÷
+    all {{ groups.total_pairs }} pairs). This controls the <em>average</em> rate of false findings over the
+    comparisons you chose, not the chance of any single false finding. Each pair is compared once.</p>
+  <form method="post" action="{{ url_for('main.choose_pairs', run_id=view.run.id) }}" data-busy="Starting…">
+    <fieldset class="pairs">
+      <legend class="visually-hidden">Pairs of groups</legend>
+      {% for pair in groups.pairs %}
+        {% if not pair.compared %}
+          <label class="pair">
+            <input type="checkbox" name="pair" value="{{ pair.value }}">
+            <span><strong>{{ pair.group_a }}</strong> vs <strong>{{ pair.group_b }}</strong></span>
+          </label>
+        {% else %}
+          <p class="pair is-compared"><span><strong>{{ pair.group_a }}</strong> vs <strong>{{ pair.group_b }}</strong></span>
+            {% if pair.compared == "removed" %}
+              <span class="muted">compared earlier; its result was removed when the analysis was run again</span>
+            {% else %}
+              <a href="#{{ pair.anchor }}">{{ "planned comparison" if pair.compared == "planned" else "compared" if pair.compared == "done" else STATUS[pair.compared]|lower }}: see it<span class="visually-hidden"> for {{ pair.group_a }} vs {{ pair.group_b }}</span></a>
+            {% endif %}
+          </p>
+        {% endif %}
+      {% endfor %}
+    </fieldset>
+    {% if groups.free %}
+      <p class="threshold-line" role="status" data-threshold
+         data-levels="{{ groups.thresholds|map(attribute=1)|list|tojson|forceescape }}">
+        {%- for k, value in groups.thresholds %}{{ k }} pair{{ "s" if k != 1 }}: p &lt; {{ value }}{{ " · " if not loop.last }}{% endfor -%}
+      </p>
+      <button class="btn" type="submit">Draw the tree for the chosen pairs</button>
+    {% else %}
+      <p class="muted">Every pair has been compared.</p>
+    {% endif %}
+  </form>
+</section>
+
+{% if groups.rounds %}
+<section class="rounds section-break" aria-labelledby="rounds-heading">
+  <h3 id="rounds-heading">miMic on the comparisons</h3>
+  {% if groups.active %}
+    <p class="running-rounds" data-poll data-state="{{ groups.state }}"><span class="spinner" aria-hidden="true"></span>
+      <span role="status">A comparison is running.</span>
+      <span data-elapsed>{% for r in groups.rounds if r.status == "running" and r.progress %}{{ r.progress }}{% endfor %}</span>
+      You can close this page; it updates by itself.</p>
+  {% endif %}
+  {% for round in groups.rounds %}
+    <details class="round round-{{ round.status }}" id="round-{{ round.number }}"
+             {% if round.number == groups.latest or round.status in ("queued", "running", "failed") %}open{% endif %}>
+      <summary><strong>{{ round.title }}:</strong> {{ round.comparisons|map(attribute="title")|join(", ") }}
+        <span class="round-status">{{ round.status_text }}</span></summary>
+      <p class="round-level">Each comparison is tested at p&nbsp;&lt;&nbsp;{{ round.level_text }}
+        <span class="muted">({{ round.reason }})</span>.</p>
+      {% if round.status == "failed" and round.error %}
+        <div class="alert alert-error" role="alert">
+          <p class="alert-message">{{ round.error.message }}</p>
+          {% if round.error.fix %}<p class="alert-fix"><strong>How to fix:</strong> {{ round.error.fix }}</p>{% endif %}
+        </div>
+      {% endif %}
+      {% for c in round.comparisons %}
+        <div class="comparison" id="comparison-{{ c.round }}-{{ c.index }}" role="group" aria-labelledby="c-{{ c.round }}-{{ c.index }}">
+          <h4 id="c-{{ c.round }}-{{ c.index }}">{{ c.title }}</h4>
+          {% if not c.tree_failed %}
+          <p class="side-legend">
+            <span>In the tree:</span>
+            <span class="side"><span class="side-dot side-dot-a" aria-hidden="true"></span>Blue: higher in {{ c.name_a }}</span>
+            <span class="side"><span class="side-dot side-dot-b" aria-hidden="true"></span>Red: higher in {{ c.name_b }}</span>
+          </p>
+          {% endif %}
+          {% if c.done %}
+            <ul class="facts">{% for line in c.summary %}<li>{{ line }}</li>{% endfor %}</ul>
+            {% if c.notes %}
+              <div class="reading-notes"><ul>{% for line in c.notes %}<li>{{ line }}</li>{% endfor %}</ul></div>
+            {% endif %}
+            {% if c.figure_note %}<p class="muted figure-note">{{ c.figure_note }}</p>{% endif %}
+            {{ figure_grid(view.run.id, c.figures, round=(c.round, c.index)) }}
+            {% for name, heading, table, total in c.tables if total %}
+              <h5>{{ heading }} ({{ total|count }}{% if total > table|length %}, first {{ table|length }} shown{% endif %})</h5>
+              {{ result_table(table, heading ~ ", " ~ c.title) }}
+            {% endfor %}
+            <p class="downloads table-downloads">Full tables (CSV):
+              {% for name in c.table_names %}
+                <a href="{{ url_for('main.round_file', run_id=view.run.id, number=c.round, index=c.index, kind='tables', name=name ~ '.csv') }}" download>{{ name|replace("_", " ") }}<span class="visually-hidden"> of {{ c.title }}</span></a>{% if not loop.last %} ·{% endif %}
+              {% endfor %}
+            </p>
+          {% else %}
+            <p class="muted">{{ groups.no_result_failed if round.status == "failed" else groups.no_result_yet }}</p>
+          {% endif %}
+          {% if c.pairwise is not none %}
+            <h5>The pairs behind this comparison, from the overview (leaf test)</h5>
+            {{ result_table(c.pairwise, "Pairs behind " ~ c.title) }}
+          {% endif %}
+        </div>
+      {% endfor %}
+    </details>
+  {% endfor %}
+</section>
+{% endif %}

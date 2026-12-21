@@ -96,12 +96,12 @@ def test_usable_labels_recommend_mimic(kind):
     assert "labels" not in rec.unlock  # labels are already there
 
 
-def test_categorical_labels_disable_mimic_with_the_reason():
+def test_categorical_labels_run_miMic_on_every_pair_of_groups():
+    # Changed on purpose (miMic with three or more groups): they were refused before, now they get the overview.
     options = goal_options(COUNTS_AND_LABELS, "categorical")
     differ = next(o for o in options if o.goal.id == "differ")
-    assert not differ.enabled
-    assert "three or more groups" in differ.reason and "combine them into two" in differ.reason
-    assert recommend(options).goal_id == "preprocess"
+    assert differ.enabled
+    assert recommend(options).goal_id == "differ"
 
 
 def test_recommendation_explains_a_request_that_misses_an_input():

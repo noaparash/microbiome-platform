@@ -8,25 +8,41 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
-### Fixed
-- miMic at phylum level no longer ends in "Something went wrong on our side". With a table that names only two
-  ranks, miMic's post-hoc test goes one level deeper than the table has when its first test passes but no
-  kingdom or phylum is significant, and the authors' code fails with an `IndexError` (mimic-da 1.0.1, unchanged).
-  That one case now stops with a clear message and a fix ("Choose class or a finer taxonomy level"); every other
-  case runs as before. Only that error is translated, only for a table that shallow. The level chooser says
-  "miMic may stop here" at phylum.
-- miMic: taxa that have the same value in every tested sample are now left out before miMic runs, and are
-  listed in the run record (`constant_taxa_removed`) and counted in the summary. With SciPy 1.18, one such
-  taxon could make the leaf test report no significant taxa. Runs without such a taxon are unchanged.
-- miMic: taxa whose values differ only by rounding error are now left out too. MIPMLP's sub-PCA can return values
-  that differ in the last digits (up to about 5e-14) for a group of taxa that is absent from every tested sample,
-  although the values that went in were identical, and the tests then ranked that noise. A taxon now counts as
-  constant when its spread over the tested samples is at most 1e-11 times its largest absolute value over all
-  samples (`CONSTANT_TOLERANCE`, recorded as `constant_tolerance`). In the cases checked, a taxon absent from every
-  tested sample was reported as significant in 6 of 20 runs; it is now left out, and the result equals the one
-  without that column. Runs on the authors' example are unchanged.
+## [0.4.0] — 2026-12-20
+
+miMic for three or more groups, a clearer results ZIP, and a warning before very long runs.
 
 ### Added
+- A warning before miMic runs on a table with very many bacteria (10,000 or more columns). The Plan step shows it
+  in the miMic card, before Run: how many bacteria the table has, that miMic may take from about half an hour to
+  several hours, that it runs in the background so the page can be closed and opened again with the same link, and
+  that a coarser taxonomy level makes it faster. `mp.analyze` gives the same warning (a `UserWarning`, saying that it
+  runs in the session). Nothing else about the run changes. Only miMic has a threshold so far. `GoalOption.caution`,
+  `router.goals.large_table_caution` and `LARGE_TABLE_TAXA` are internal. The measurements are in
+  `docs/run-times.md`.
+
+- The website's screen for miMic with three or more groups (a platform extension): one optional planned
+  comparison in the Plan step (a group on one side cannot be ticked on the other), a barplot of how many taxa
+  differ in every pair at each level (same pair order at every level), choosing pairs from it with the level
+  they will be tested at shown before sending, and each comparison with its status, level, tree, tables and,
+  for a merged side, the pairs behind it. "Download everything" now includes `data/rounds/` with each
+  comparison's level and reason. Two-group pages are unchanged.
+- miMic with three or more groups: after the overview, pairs of groups can be picked and miMic run on them as a new
+  round of the same analysis (`rounds/<n>/` of the run; the website's `POST /runs/<id>/contrast`, or
+  `run_goal(run, "differ", choices={"chosen": [{"side_a": ["A"], "side_b": ["B"]}, ...]})`). A pair is tested at
+  p < 0.05 x k / m (k pairs chosen together, m pairs in the overview), a pair already compared in any round (including
+  the planned one, in either order) is refused with where its results are, and a round never changes the finished
+  analysis: its overview, its planned comparison and its settings stay as they were. Each round has its own status,
+  and a round that fails does not fail the analysis. The summary of a planned comparison now also says when
+  miMic's a-priori test did not pass and how many taxa the leaf test alone found.
+- miMic with three or more groups. A label with three or more groups now runs: the results hold an overview of
+  every pair of groups (a Mann-Whitney test per pair and a Kruskal-Wallis test over all groups, at every
+  taxonomic level, with the false-discovery correction inside each pair and level; at the leaf level the
+  result equals miMic's own leaf test on that pair, at the other levels it is a plain per-level test, labelled
+  "per-level test"). One comparison can be planned before the run (`options={"planned": [{"side_a": [...],
+  "side_b": [...]}]}`; a side is one group or several): miMic runs on it at p < 0.05 and its results are stored
+  in `rounds/0/`. A planned comparison is checked when the analysis is queued. While a run is going, the page
+  says how far it is. Two-group and continuous-label runs are unchanged.
 - `report.html` at the top of the results ZIP ("open me first"): one self-contained page (PNGs and the
   site's fonts embedded, no network) with every figure, its caption and method details exactly as the
   site shows them, in reading order (findings, 1 result, 2 data quality, 3 descriptive overview), badges for
@@ -41,34 +57,6 @@ All notable changes to `microplatform`. The format follows
   percentage (MetaPhlAn corrects for genome length). The note shown for a percentage file, which suggests
   uploading read counts, is now correct; the switch stays so counts can be turned off again.
 
-### Changed (results ZIP layout)
-- Everything except `report.html` is now under `data/`: `1_result/`, `2_data_quality/`,
-  `3_descriptive_overview/` (the figures, four formats together), `FIGURES.txt`, `tables/` (the result
-  tables and `processed_table.csv`; was `results/`), `inputs/`, and `run_info/` (`record.json`,
-  `analysis.json`, `README.txt`). Scripts that read the old paths (`figures/…`, `results/…`, top-level
-  `README.txt`, `record.json`, `inputs/`) need the new ones.
-
-### Removed
-- The website's dark mode: the site is always light, whatever the computer's setting (the figures were
-  already drawn in the light palette).
-
-### Changed
-- Composition (bars and pie, at every level): every taxon found gets its own colour (no "Other", no top 12;
-  past the palette, generated colours, never grey). The legend lists them up to 20 (`composition.LEGEND_MAX`);
-  with more, there is none (`Figure.legend`): hover names a segment and the CSV lists every one. Only past
-  `composition.MAX_TAXA` (1,500) would the rest be summed as "Other (named, rare)". The split violins keep the
-  12 most abundant. Bars draw only the segments there are, as one collection, so a thousand species still
-  take seconds.
-- The results page opens composition at the run's taxonomy level (species unless chosen; phylum for a
-  table used as it is), not always at phylum.
-- The two sparsity figures (taxa per sample, prevalence) count taxa at the run's level
-  (`overview_figures(..., level=)`, `overview.level_table`): columns added up by lineage, as MIPMLP groups
-  them. Alpha and beta diversity stay on the table as uploaded.
-
-### Fixed
-- The lab palette listed one colour (#ccebc5) twice, so two taxa could share it.
-
-### Added
 - A taxonomy level per run, for every tool: the Plan step offers phylum down to the deepest rank the
   table names for most taxa, and species (the default, unchanged); `mp.analyze(..., taxonomy_level="genus")`
   does the same. MIPMLP groups the bacteria at that level and every tool uses that table. Below species,
@@ -90,31 +78,6 @@ All notable changes to `microplatform`. The format follows
   `overview.taxon_figures`, `workflows.taxon_choices` / `look_at_taxon` / `taxon_lookup`; `Figure.hover_data`.
   The latest 8 taxa drawn are kept per run (in the run's figures folder; not in the results ZIP).
 
-### Fixed
-- Results page: a chart that sets its own height (miMic's taxa bars, the RP vs SP check) no longer
-  runs past its box over the caption and the download links.
-- `mp.analyze(..., out_dir="runs")` with a relative folder crashed for iMic (the engines change into
-  their work folder); work folders are now absolute.
-- LOCATE's summary no longer calls a correlation above 0 "better than chance" (no test was made).
-
-### Changed
-- Phylum composition (bars, pie and the comparison violins) is now in % of each sample's whole total, as at the
-  finer levels: abundance with no phylum (and a phylum written as unassigned, uncultured, unknown, …) is the
-  light-grey segment "Not named at phylum", no longer left out with the rest scaled up to 100%. A table that
-  names a phylum everywhere draws exactly as before. `phylum_percent` adds the column "Not named at phylum"
-  (only if some sample has any), keeps samples that have reads but no phylum, and reports `not_named_percent`
-  (= `unassigned_percent`); `top_phyla` puts it last, after "Other".
-- Look at one taxon, at phylum: the list uses the phylum figures' own phyla, names and shares (an old and a
-  new name of one phylum appear as the name the table uses more, e.g. Patescibacteria, not TM7).
-- Every figure caption says what the figure shows, how to read it, and what kind of result it is
-  (a tool's statistical test, exploratory tests, model performance, or descriptive). The fine print
-  (method, settings, provenance) moved to a new `Figure.details` / `RenderedFigure.details`, shown
-  under a closed "Method details" on the page and in the ZIP's `figures/FIGURES.txt`.
-- miMic's bar chart explains its score: the centred Mann-Whitney U, which grows with the number of
-  samples (compare bars within one figure, not across datasets).
-- CLAUDE.md (the assistant's working notes) is no longer in the repository.
-
-### Added
 - **Reads vs taxa detected** (data quality, read counts only): one dot per sample, with the low
   regions shaded (below 25% of the median reads or taxa, or under 1,000 reads; `profiler.LOW_FRACTION`
   and `MIN_READS`), weak samples coloured and named. The data check lists the same samples as an amber,
@@ -124,8 +87,8 @@ All notable changes to `microplatform`. The format follows
   `#mpa_…` line or `clade_name` header, with clades as rows or samples as rows, or one sample's profile.
   Only the species are kept (the other ranks are sums of them). Estimated read counts
   (`-t rel_ab_w_read_stats`) are kept as counts; relative abundances (%) are used as they are, and the
-  data check states what that limits. The read-count form is switched off (`metaphlan.COUNTS_VALIDATED`)
-  until it has been confirmed on a real MetaPhlAn counts file. A phylum-rank `…_unclassified` is counted
+  data check states what that limits. (The read-count form was held back until it had been confirmed on a
+  real file; it is now on, see "MetaPhlAn read counts are accepted".) A phylum-rank `…_unclassified` is counted
   in "Other" in the composition figures.
 - Overview composition figures: one phylum, one bar. GTDB variants (`Bacillota_A_368345`) are shown as
   their base phylum, and old/new names of one phylum (Firmicutes/Bacillota) as the one the table uses
@@ -193,7 +156,6 @@ All notable changes to `microplatform`. The format follows
 - **A table without labels is explained in the Plan**: what runs without labels (MIPMLP,
   GIMIC, the descriptive data overview) and what a labels file or a metabolite table would add.
 
-### Added
 - **miMic's own cladogram** is the headline miMic figure (`mimic_cladogram`: the authors' SVG and PNG
   unchanged, an HTML page showing the SVG, and the significant taxa as CSV). It is drawn by mimic-da's
   own code: the final call of `apply_mimic(mode="plot")`,
@@ -204,6 +166,70 @@ All notable changes to `microplatform`. The format follows
   redrawn) and `EngineResult.rendered`; checked on the headless Linux server (Qt offscreen).
 
 ### Changed
+- The results ZIP is reorganised (the website and the files it keeps are unchanged). The top level is only
+  `report.html`, `README.txt` and the folders `1_results`, `2_data_quality`, `3_description` and `9_more`; there is
+  no `data/` folder. The main folders hold one PNG per figure and the main tables. The SVG, the interactive HTML,
+  the CSV behind each figure, the inputs, the processed table (up front, in `1_results`, when preprocessing is the
+  whole analysis), `FIGURES.txt`, `run_info/` and the miMic gate table (`apriori_test.csv`) are in `9_more`, in the
+  same order. Figures drawn at several taxonomy levels have a folder of their own, numbered in tree order
+  (`1_phylum` … `6_species`, `7_leaves`). Each comparison of three or more groups has a readable folder
+  (`2_A_vs_C_after_overview`) with a `comparison.txt` (threshold, reason, the gate's result, counts); the pair chart
+  is `pairs_overview` and its tables are `counts_per_pair`, `taxa_per_pair` and `kruskal_wallis` (were
+  `overview_counts`, `overview_pairs`, `overview_nodes`). `COMPARISONS.txt` and `REPORT_NOT_BUILT.txt` are gone (the
+  README says it when the report could not be built). One copy of plotly (`9_more/plotly.min.js`) serves every
+  interactive page, which cuts a 3-group ZIP from about 54 MB to about 14 MB; unzip before opening the pages. If the
+  shared copy is missing, a page loads the same plotly version from the internet. Scripts that read `data/…` need
+  the new paths. A test checks that every file of a run is in the ZIP exactly once and that the README matches.
+- "Descriptive overview of your data" is now "Description of your data" on the website and in the report, like the
+  `3_description` folder.
+- miMic with three or more groups: the comparison planned before the run is stored like every comparison chosen
+  later (`rounds/0/round.json` and `rounds/0/1/` with tables, figures and `engine.json`), and its entry lists its
+  `pairs`. Two-group and continuous runs are unchanged.
+- miMic with three or more groups: a run remembers when its overview was first finished and which pairs were
+  compared, also when the analysis is run again. After the overview has been shown, a comparison "planned in
+  advance" is refused unless it is the one declared before the first overview, which then keeps its original time.
+  A pair compared once cannot be chosen again after a re-run. In a round that failed part-way, a pair whose result
+  was saved counts as compared. `run_goal` on an existing run follows the same rules as the website, and no longer
+  leaves comparison folders without an entry.
+- miMic's cladogram caption (two groups as well) now says what the circles without a name are: taxa at higher
+  levels on the path to a taxon that was found, which miMic's tree test went down through (p below the threshold
+  at that step). The tables list the end of each path, as the authors' result files do. The tree itself is
+  unchanged.
+
+- Everything except `report.html` is now under `data/`: `1_result/`, `2_data_quality/`,
+  `3_descriptive_overview/` (the figures, four formats together), `FIGURES.txt`, `tables/` (the result
+  tables and `processed_table.csv`; was `results/`), `inputs/`, and `run_info/` (`record.json`,
+  `analysis.json`, `README.txt`). Scripts that read the old paths (`figures/…`, `results/…`, top-level
+  `README.txt`, `record.json`, `inputs/`) need the new ones.
+
+- Composition (bars and pie, at every level): every taxon found gets its own colour (no "Other", no top 12;
+  past the palette, generated colours, never grey). The legend lists them up to 20 (`composition.LEGEND_MAX`);
+  with more, there is none (`Figure.legend`): hover names a segment and the CSV lists every one. Only past
+  `composition.MAX_TAXA` (1,500) would the rest be summed as "Other (named, rare)". The split violins keep the
+  12 most abundant. Bars draw only the segments there are, as one collection, so a thousand species still
+  take seconds.
+- The results page opens composition at the run's taxonomy level (species unless chosen; phylum for a
+  table used as it is), not always at phylum.
+- The two sparsity figures (taxa per sample, prevalence) count taxa at the run's level
+  (`overview_figures(..., level=)`, `overview.level_table`): columns added up by lineage, as MIPMLP groups
+  them. Alpha and beta diversity stay on the table as uploaded.
+
+- Phylum composition (bars, pie and the comparison violins) is now in % of each sample's whole total, as at the
+  finer levels: abundance with no phylum (and a phylum written as unassigned, uncultured, unknown, …) is the
+  light-grey segment "Not named at phylum", no longer left out with the rest scaled up to 100%. A table that
+  names a phylum everywhere draws exactly as before. `phylum_percent` adds the column "Not named at phylum"
+  (only if some sample has any), keeps samples that have reads but no phylum, and reports `not_named_percent`
+  (= `unassigned_percent`); `top_phyla` puts it last, after "Other".
+- Look at one taxon, at phylum: the list uses the phylum figures' own phyla, names and shares (an old and a
+  new name of one phylum appear as the name the table uses more, e.g. Patescibacteria, not TM7).
+- Every figure caption says what the figure shows, how to read it, and what kind of result it is
+  (a tool's statistical test, exploratory tests, model performance, or descriptive). The fine print
+  (method, settings, provenance) moved to a new `Figure.details` / `RenderedFigure.details`, shown
+  under a closed "Method details" on the page and in the ZIP's `figures/FIGURES.txt`.
+- miMic's bar chart explains its score: the centred Mann-Whitney U, which grows with the number of
+  samples (compare bars within one figure, not across datasets).
+- CLAUDE.md (the assistant's working notes) is no longer in the repository.
+
 - **Never preprocessed twice by default (correctness).** A table that already looks preprocessed
   (`CountsProfile.looks_preprocessed`: negative values, or samples adding up to different totals,
   such as MIPMLP output or a table prepared for miMic) is used **as it is**
@@ -269,6 +295,73 @@ All notable changes to `microplatform`. The format follows
   libraries without changing the package: SciPy 1.18's `kstest(x, 'norm', args=...)` bug,
   matplotlib's removed `cm.get_cmap`, NumPy 2.2's empty-array truth value (in the tree
   drawer only), and no interactive tree window.
+
+### Performance
+- miMic no longer computes its interaction network (`build_interactions`, which only writes `plots/interaction.png`).
+  No page, download or table of the platform uses that file, and the authors' code goes through every pair of the taxa
+  found, which on a table with thousands of taxa takes hours. The authors' code is unchanged: the website's engine
+  swaps that one function for the duration of the run (declared in `engines/mimic_authors.ADJUSTMENTS` as
+  `no_interactions`, and recorded in the run record as `authors_plots_skipped`). The tables, the tree, the RP/SP check
+  and the random numbers are byte-for-byte the same as before, for two groups and for three or more (a test runs the
+  same analysis with and without the network and compares them). `engines/mimic_authors.py`, which makes the
+  authors' whole output outside the website, still draws it.
+
+### Fixed
+
+- When miMic's own drawing code fails, the run is no longer lost. miMic draws after its test, so the test results
+  are shown and delivered as usual, with every figure drawn before the failure and a message saying which figures
+  are missing and that the results are complete. The record keeps the error's type and function (`plot_failure`),
+  and the log the full traceback. The same holds for two groups and for every comparison of three or more. An error
+  in the test itself still fails the run. miMic's code is unchanged, and runs without a failure give the same files.
+  This also covers tables with one to three bacteria that differ, where the drawing stopped with an `IndexError`.
+- miMic's a-priori test that passes at species level only is now reported. The authors' table of the test has
+  no species row (their plot mode drops the eighth level; mimic-da 1.0.1, unchanged), so the platform said "no
+  link at any taxonomic level" although the test had passed. In that case, and only then, the species row is added
+  from the authors' own test-mode value, and the run record says so (`apriori_species_row`). This also affects
+  runs with two groups or a continuous label.
+- With three or more groups, the summary of the planned comparison no longer says that the a-priori test did not
+  pass when it passed and the tree test then found nothing.
+- miMic at phylum level no longer ends in "Something went wrong on our side". With a table that names only two
+  ranks, miMic's post-hoc test goes one level deeper than the table has when its first test passes but no
+  kingdom or phylum is significant, and the authors' code fails with an `IndexError` (mimic-da 1.0.1, unchanged).
+  That one case now stops with a clear message and a fix ("Choose class or a finer taxonomy level"); every other
+  case runs as before. Only that error is translated, only for a table that shallow. The level chooser says
+  "miMic may stop here" at phylum.
+- miMic: taxa that have the same value in every tested sample are now left out before miMic runs, and are
+  listed in the run record (`constant_taxa_removed`) and counted in the summary. With SciPy 1.18, one such
+  taxon could make the leaf test report no significant taxa. Runs without such a taxon are unchanged.
+- miMic: taxa whose values differ only by rounding error are now left out too. MIPMLP's sub-PCA can return values
+  that differ in the last digits (up to about 5e-14) for a group of taxa that is absent from every tested sample,
+  although the values that went in were identical, and the tests then ranked that noise. A taxon now counts as
+  constant when its spread over the tested samples is at most 1e-11 times its largest absolute value over all
+  samples (`CONSTANT_TOLERANCE`, recorded as `constant_tolerance`). In the cases checked, a taxon absent from every
+  tested sample was reported as significant in 6 of 20 runs; it is now left out, and the result equals the one
+  without that column. Runs on the authors' example are unchanged.
+
+- The lab palette listed one colour (#ccebc5) twice, so two taxa could share it.
+
+- Results page: a chart that sets its own height (miMic's taxa bars, the RP vs SP check) no longer
+  runs past its box over the caption and the download links.
+- `mp.analyze(..., out_dir="runs")` with a relative folder crashed for iMic (the engines change into
+  their work folder); work folders are now absolute.
+- LOCATE's summary no longer calls a correlation above 0 "better than chance" (no test was made).
+
+### Removed
+- The website's dark mode: the site is always light, whatever the computer's setting (the figures were
+  already drawn in the light palette).
+
+### Known limits
+- miMic on a table with tens of thousands of bacteria takes hours, and its tree may not be drawn: on the largest
+  table tried (about 56,000 species, three groups) the test finished, but miMic's own tree drawing stopped with an
+  error after about 6 hours. The platform now shows the test results without the tree (tested on small tables, not
+  by running that table again; see `docs/run-times.md`). A coarser taxonomy level leaves fewer bacteria.
+- With three or more groups, each chosen pair is tested at 0.05 × k/m with the false-discovery correction inside that
+  pair. This controls the average rate over the chosen comparisons, not over all pairs together; with many groups the
+  number of pairs grows quickly (8 groups: 28 pairs).
+- Replacing the labels file of an existing analysis does not reset the history of what was planned and compared;
+  upload the data again as a new analysis to start over.
+- `report.html` shows each comparison's tree and main table; its other figures and the full tables are in `9_more`
+  (linked from the report). The interactive pages in `9_more` need the unzipped folder (or an internet connection).
 
 ## [0.3.0] — 2026-11-04
 

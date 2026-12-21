@@ -6,7 +6,7 @@
   {# While the run is in the background, app.js checks quietly every few seconds and reloads only when
      the status changes (a full refresh would make screen readers start the page again). Without
      JavaScript, the page refreshes itself. #}
-  {% if view.in_progress %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endif %}
+  {% if view.in_progress or (view.groups and view.groups.active) %}<noscript><meta http-equiv="refresh" content="4"></noscript>{% endif %}
 {% endblock %}
 {% block content %}
 <nav class="crumbs"><a href="{{ url_for('main.index') }}">← New analysis</a></nav>
@@ -144,9 +144,51 @@
             <span class="goal-tool">{{ option.goal.tool }}</span>
             {% if option.reason %}<span class="goal-reason">{{ option.reason }}</span>{% endif %}
           </span>
+          {% if option.caution %}<p class="goal-caution" role="note">{{ option.caution }}</p>{% endif %}
         </label>
       {% endfor %}
     </fieldset>
+    {#- miMic with three or more groups: one comparison can be declared before anything is seen. #}
+    {%- set plan = view.plan_groups %}
+    {%- if plan and view.goals | selectattr("goal.id", "equalto", "differ") | selectattr("enabled") | list %}
+      <details class="advanced plan-comparison" {% if plan.locked %}open{% endif %}>
+        <summary>Plan a comparison <span class="muted">(optional, for miMic)</span></summary>
+        {% if plan.locked %}
+          <p>The overview of this analysis was already shown, so nothing new can be planned.
+            {% if plan.side_a %}The comparison you planned before it is run again, unchanged.
+            {% else %}No comparison was planned before it; choose pairs from the overview instead.{% endif %}</p>
+        {% else %}
+          <p>A comparison you declare here, before seeing any result, is tested at p &lt; 0.05. A pair you choose
+            after seeing the overview is tested at a stricter level. You can declare one comparison: put one or
+            more groups on each side, or leave both sides empty.</p>
+        {% endif %}
+        {% if not plan.locked or plan.side_a %}
+          <div class="sides">
+            {% for side, heading, chosen in [("a", "Side A (blue in the tree)", plan.side_a),
+                                             ("b", "Side B (red in the tree)", plan.side_b)] %}
+              <fieldset class="option side-{{ side }}">
+                <legend>{{ heading }}</legend>
+                {% for group in plan.groups %}
+                  <label class="option-choice{% if not group.usable %} is-disabled{% endif %}">
+                    <input type="checkbox" name="differ:planned_{{ side }}" value="{{ group.name }}"
+                           data-side="{{ side }}" data-group="{{ group.name }}"
+                           {% if group.name in chosen %}checked{% endif %}
+                           {% if plan.locked or not group.usable %}disabled{% endif %}>
+                    <span><strong>{{ group.name }}</strong> ({{ group.size|count }} samples){% if not group.usable %}:
+                      not available, fewer than {{ plan.min_per_group }} samples{% endif %}</span>
+                  </label>
+                {% endfor %}
+              </fieldset>
+            {% endfor %}
+          </div>
+          {% if plan.locked %}
+            {# Disabled boxes are not sent: the declared comparison goes as hidden fields. #}
+            {% for name in plan.side_a %}<input type="hidden" name="differ:planned_a" value="{{ name }}">{% endfor %}
+            {% for name in plan.side_b %}<input type="hidden" name="differ:planned_b" value="{{ name }}">{% endfor %}
+          {% endif %}
+        {% endif %}
+      </details>
+    {%- endif %}
     {% if not view.as_is %}
       <div class="level-choice">
         <label for="taxonomy-level"><strong>Taxonomy level</strong></label>
@@ -250,7 +292,7 @@
         <span role="status">{{ "Running" if view.status == "running" else "Waiting to start" }}…</span></h2>
       <p class="muted" data-elapsed>{% set goal = view.goals | selectattr("goal.id", "equalto", meta.goal) | first %}
         {{ goal.goal.title if goal else meta.goal }}{% if view.elapsed_seconds is not none %} ·
-        {{ view.elapsed_seconds // 60 }} min {{ view.elapsed_seconds % 60 }} s so far{% endif %}</p>
+        {{ view.elapsed_seconds // 60 }} min {{ view.elapsed_seconds % 60 }} s so far{% endif %}{% if meta.progress and view.status == "running" %} · {{ meta.progress }}{% endif %}</p>
     </div>
   </div>
   <p><strong>You can close this page.</strong> The analysis runs on the server; this page updates by itself.
@@ -285,6 +327,10 @@
       <p class="representation-note"><strong>Different table:</strong> {{ view.representation_note }}
         Results from other tools on this data use the shared table.</p>
     {% endif %}
+
+    {%- if view.groups %}
+      {% with requested_level = level %}{% include "_groups.html" %}{% endwith %}
+    {%- endif %}
 
     {% if view.findings or engine.figure_note %}
       <h3>Findings</h3>
@@ -355,13 +401,13 @@
      figures carry exploratory group tests, before the figures. #}
   {% if view.overview_note %}
     <section class="data-overview section-break" aria-labelledby="overview-heading">
-      <h3 id="overview-heading">Descriptive overview of your data</h3>
+      <h3 id="overview-heading">Description of your data</h3>
       <p class="muted">{{ view.overview_note }}</p>
     </section>
   {% endif %}
   {% if view.overview_figures %}
     <section class="data-overview section-break" aria-labelledby="overview-heading">
-      <h3 id="overview-heading">Descriptive overview of your data <span class="muted optional">(not the analysis result)</span></h3>
+      <h3 id="overview-heading">Description of your data <span class="muted optional">(not the analysis result)</span></h3>
       <p class="overview-note"><strong>Mostly descriptive.</strong> These figures show what your data looks like
         (composition, diversity and sparsity), computed from your uploaded table, with composition as relative
         abundance (%). They are the same whichever task you ran. When your samples form groups, the two
