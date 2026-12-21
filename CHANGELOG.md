@@ -8,6 +8,11 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- When analyses run inside the web processes (`MICROPLATFORM_JOBS=thread`, the default, for example one container without
+  the worker service), gunicorn no longer restarts each process after about 1,000 requests, which stopped the analysis
+  running in it. With a separate worker the restart stays.
+
 ### Changed
 - Documentation for 0.4.0: `docs/figures-guide.md` now covers three or more groups with miMic (the overview chart
   per level and its tables, a comparison and its `comparison.txt`) and the message shown when miMic's tree is not

@@ -2,6 +2,7 @@
 
 The website only shows pages and queues analyses; the heavy work runs in the
 separate worker service. So a few web processes with short timeouts are enough.
+Without the worker service (MICROPLATFORM_JOBS=thread), analyses run in a thread inside each web process.
 """
 
 import os
@@ -19,8 +20,13 @@ timeout = 120
 graceful_timeout = 30
 keepalive = 5
 
-# Restart each process now and then, to keep memory steady over months.
-max_requests = 1000
+# Restart each process now and then, to keep memory steady over months. But not when analyses
+# run inside the web processes (MICROPLATFORM_JOBS=thread, the default; for example one container
+# without the worker service): a restart would stop a running analysis.
+if os.environ.get("MICROPLATFORM_JOBS", "thread") == "thread":
+    max_requests = 0
+else:
+    max_requests = 1000
 max_requests_jitter = 100
 
 # Logs go to the system journal (journalctl -u microplatform-web). The access log leaves out

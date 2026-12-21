@@ -219,6 +219,22 @@ def test_gunicorn_settings_listen_locally_and_keep_addresses_out_of_logs():
     assert "%(r)s" not in settings["access_log_format"] and "%(U)s" not in settings["access_log_format"]
 
 
+def test_gunicorn_does_not_restart_processes_that_run_analyses_inside_them(monkeypatch):
+    """With MICROPLATFORM_JOBS=thread (the default), a restart after N requests would stop a running
+    analysis; with a separate worker it is safe and keeps memory steady."""
+    def load():
+        settings = {}
+        exec((DEPLOY / "gunicorn.conf.py").read_text(encoding="utf-8"), settings)
+        return settings
+
+    monkeypatch.delenv("MICROPLATFORM_JOBS", raising=False)
+    assert load()["max_requests"] == 0
+    monkeypatch.setenv("MICROPLATFORM_JOBS", "thread")
+    assert load()["max_requests"] == 0
+    monkeypatch.setenv("MICROPLATFORM_JOBS", "external")
+    assert load()["max_requests"] == 1000
+
+
 def test_nginx_template_is_https_and_restricted_by_default():
     nginx = (DEPLOY / "nginx" / "microplatform.conf").read_text(encoding="utf-8")
     assert "listen 443 ssl" in nginx and "return 301 https://" in nginx
