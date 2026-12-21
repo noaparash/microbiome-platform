@@ -42,7 +42,7 @@ Thumbs.db
 *.env
 !*.env.example
 
-# Claude Code project instructions: local only, not shared with the lab (2026-11-10)
+# Local working notes: not part of the repository
 CLAUDE.md
 
 # The user's own analysis plots: never committed

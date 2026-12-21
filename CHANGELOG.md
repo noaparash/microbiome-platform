@@ -228,7 +228,7 @@ miMic for three or more groups, a clearer results ZIP, and a warning before very
   under a closed "Method details" on the page and in the ZIP's `figures/FIGURES.txt`.
 - miMic's bar chart explains its score: the centred Mann-Whitney U, which grows with the number of
   samples (compare bars within one figure, not across datasets).
-- CLAUDE.md (the assistant's working notes) is no longer in the repository.
+- Local working notes are no longer in the repository.
 
 - **Never preprocessed twice by default (correctness).** A table that already looks preprocessed
   (`CountsProfile.looks_preprocessed`: negative values, or samples adding up to different totals,

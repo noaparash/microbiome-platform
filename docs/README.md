@@ -7,4 +7,3 @@
 - [Deploying (for IT, English)](deploy.md): requirements, install, configuration, running behind a reverse proxy, updating.
 - [Server deployment (Hebrew)](deployment.he.md): the decisions checklist and a step-by-step runbook (gunicorn, systemd, nginx/HTTPS, retention).
 - [Rebuilding on peptibase10](rebuild-peptibase10.md): from a wiped home folder to a working site, step by step; what to save before a planned update.
-- [Project context (Hebrew)](project-context.md): goals, decisions and status.
