@@ -32,8 +32,6 @@ Every analysis starts with **MIPMLP preprocessing**, then continues to the tool 
 
 ## Opening the platform
 
-The platform is online and always on: there is nothing to install to use it.
-
 **Open https://microbiome.math.biu.ac.il in any browser.**
 
 To use it from Python instead, install the package (next section).
