@@ -1,18 +1,18 @@
 # Microbiome Platform
 
-**One platform for the lab's five microbiome tools — it profiles your data, recommends the right method, runs it, and returns clear, reproducible results.**
+**One platform for the lab's five microbiome tools: it profiles your data, recommends the right method, runs it, and returns clear, reproducible results.**
 
 <!-- Optional badges once decided: license · version · python 3.13 -->
 
 ---
 
-## What it is
+## Overview
 
-The lab has five microbiome tools (MIPMLP, iMic, miMic, GIMIC, LOCATE), each solving a different question and each with its own input format and quirks. This platform puts them behind **one interface**: you upload your data once, an automatic **profiler** reads what you have, a **router** recommends *which tool fits your question and why*, and the chosen engine runs — all on a single shared data representation.
+The lab has five microbiome tools (MIPMLP, iMic, miMic, GIMIC, LOCATE), each solving a different question and each with its own input format and quirks. This platform puts them behind **one interface**: you upload your data once, an automatic **profiler** reads what you have, a **router** recommends *which tool fits your question and why*, and the chosen engine runs. All the tools work on one shared data representation.
 
 It is built **package-first**: all the logic lives in one Python package (`microplatform`), and the website is a thin layer on top. So you can use it either by clicking through the website, or directly from Python.
 
-**Who it's for:** lab members and collaborators analysing microbiome data, including those with no coding background.
+It is made for lab members and collaborators who analyse microbiome data, including those with no coding background.
 
 ---
 
@@ -32,35 +32,17 @@ Every analysis starts with **MIPMLP preprocessing**, then continues to the tool 
 
 ## Opening the platform
 
-The platform runs on the lab server **peptibase10** and is always on: there is nothing to install
-to use it.
+The platform is online and always on: there is nothing to install to use it.
 
 **Open https://microbiome.math.biu.ac.il in any browser.**
 
-### Secondary option for lab members: an SSH tunnel
-
-If you have a peptibase10 account, you can also reach the server directly through an SSH tunnel:
-
-1. Open a tunnel to the server (PowerShell on Windows, Terminal on macOS/Linux), with your own
-   peptibase10 user name, and leave the window open while you use the site:
-
-   ```bash
-   ssh -N -L 8000:127.0.0.1:8000 <your-user-name>@peptibase10.math.biu.ac.il
-   ```
-
-   It asks for your peptibase10 password and then shows nothing more: that means it is working.
-   If you normally reach peptibase10 through a gateway or another tunnel, add the same forwarding
-   there (local port 8000 → `127.0.0.1:8000` on peptibase10).
-2. Open **http://127.0.0.1:8000** in your browser.
-
-If port 8000 is already taken on your computer, use another one on the left
-(`-L 8001:127.0.0.1:8000`) and open http://127.0.0.1:8001.
+To use it from Python instead, install the package (next section).
 
 ---
 
 ## Install (to run it yourself or use it from Python)
 
-Setup is just a few commands, and **[uv](https://docs.astral.sh/uv/)** does the hard part for you — it builds a clean, isolated environment for this project alone, so nothing touches the rest of your machine. Install uv once:
+Setup is just a few commands, and **[uv](https://docs.astral.sh/uv/)** does the hard part for you: it builds a clean, isolated environment for this project alone, so nothing touches the rest of your machine. Install uv once:
 
 ```bash
 # Windows (PowerShell)
@@ -77,7 +59,7 @@ cd microbiome-platform
 uv sync          # installs Python 3.13 + every dependency from the lock file
 ```
 
-> That's it — `uv sync` reads `pyproject.toml` and `uv.lock`, so everyone gets exactly the same tested setup, Python 3.13 included.
+> That's it. `uv sync` reads `pyproject.toml` and `uv.lock`, so everyone gets exactly the same tested setup, Python 3.13 included.
 >
 > **Prefer uv.** `pip install -e ".[web]"` also works, but pip doesn't read `uv.lock`, so it may install newer, untested versions.
 
@@ -105,7 +87,7 @@ print(view.engine["summary"])   # findings in plain sentences
 ```
 
 `goal` selects the tool: `"preprocess"` (MIPMLP), `"differ"` (miMic), `"predict"` (iMic),
-`"group"` (GIMIC), or `"metabolites"` (LOCATE — also pass `metabolites="metabolites.csv"`).
+`"group"` (GIMIC), or `"metabolites"` (LOCATE, which also needs `metabolites="metabolites.csv"`).
 Omit it to use the recommended task. Data problems raise `mp.UserFacingError` with a clear
 message and a fix.
 
@@ -121,31 +103,31 @@ your data ──▶ Profiler ──▶ Router ──▶  Engine (iMic · miMic �
                         computed once, cached)
 ```
 
-- **Profiler** — detects what you have (labels? metabolites?) and summarises the data.
-- **Router** — recommends the fitting tool *and explains the reason you see*.
-- **Shared data contract** — every engine receives the exact same representation; an automated check fails if any tool deviates.
-- **Background runs** — long analyses run as queued jobs, so the website stays responsive.
+- **Profiler:** detects what you have (labels? metabolites?) and summarises the data.
+- **Router:** recommends the fitting tool *and explains the reason you see*.
+- **Shared data contract:** every engine receives the exact same representation; an automated check fails if any tool deviates.
+- **Background runs:** long analyses run as queued jobs, so the website stays responsive.
 
 ---
 
 ## What you get back
 
-Every analysis returns a tidy results bundle — shown on the website and downloadable as a single ZIP. It's made to be understood even if you've never used these tools before.
+Every analysis returns a tidy results bundle, shown on the website and downloadable as a single ZIP. It's made to be understood even if you've never used these tools before.
 
 **The figures.** Each figure comes four ways: a **PNG** to look at or drop into a slide (in the main folders), and, in `9_more`, an editable **SVG**, an **interactive HTML** version (unzip first; it opens in any browser) and the **CSV** of the exact numbers behind it. You get:
 
-- **The tool's findings** — for example, miMic's *"which bacteria differ between the groups"*: a bar chart where each bar is a bacterium, coloured by the group it's higher in, so the result is clear at a glance.
+- **The tool's findings:** for example, for miMic, a bar chart of *which bacteria differ between the groups*, where each bar is a bacterium coloured by the group it's higher in, so the result is clear at a glance.
 - **A friendly overview of your data itself:**
-  - **Composition** — what each sample is made of, broken down by phylum.
-  - **Diversity** — *alpha* (how varied each sample is on its own) and *beta* (how similar the samples are to one another).
-  - **Sparsity** — how many taxa show up, and how common each one is.
+  - **Composition:** what each sample is made of, broken down by phylum.
+  - **Diversity:** *alpha* (how varied each sample is on its own) and *beta* (how similar the samples are to one another).
+  - **Sparsity:** how many taxa show up, and how common each one is.
 
-Every figure carries a one-line caption saying what it shows and how to read it. Purely descriptive overviews are marked as descriptive, and statistical tests are marked as tests — so you always know which is which.
+Every figure carries a one-line caption saying what it shows and how to read it. Purely descriptive overviews are marked as descriptive, and statistical tests are marked as tests, so you always know which is which.
 
 **And everything needed to trust and reproduce a run:**
 - The **result tables** and the **cleaned (processed) table**, as CSV.
-- **`9_more/run_info/record.json` / `analysis.json`** — every setting and version that was used, so the run can be repeated exactly.
-- **`README.txt`** — a plain-language summary of what was found and what is in each folder.
+- **`9_more/run_info/record.json` / `analysis.json`:** every setting and version that was used, so the run can be repeated exactly.
+- **`README.txt`:** a plain-language summary of what was found and what is in each folder.
 
 **Open `report.html` first, then `README.txt`.** The ZIP's top level is those two files and four folders
 (`1_results`, `2_data_quality`, `3_description`, `9_more`). `report.html` shows every figure with its caption and
@@ -158,11 +140,11 @@ tables; everything else is in `9_more`.
 
 Every run returns the shared data overview and the reproducibility files above. On top of that, each tool adds its own result:
 
-- **MIPMLP** — the cleaned, standardised table itself, as CSV: the shared representation every other tool builds on. Preprocessing produces a table, not a statistical test.
-- **miMic** — a cladogram of the taxonomy tree marking the bacteria that differ between the groups; a bar chart of each significant taxon with its miMic score and the group it is higher in; a "real vs shuffled labels" check that the findings are more than chance; and the significant-taxa table.
-- **iMic** — the prediction performance on held-out test samples: a ROC curve with its AUC, and a per-sample table of each test sample's predicted probability and predicted group.
-- **GIMIC** — the microbiome distances between the samples, with a view of how the samples compare and group together.
-- **LOCATE** — the metabolite levels predicted from the microbiome, together with how well each metabolite is predicted.
+- **MIPMLP:** the cleaned, standardised table itself, as CSV. It is the shared representation every other tool builds on. Preprocessing produces a table, not a statistical test.
+- **miMic:** a cladogram of the taxonomy tree marking the bacteria that differ between the groups; a bar chart of each significant taxon with its miMic score and the group it is higher in; a "real vs shuffled labels" check that the findings are more than chance; and the significant-taxa table.
+- **iMic:** the prediction performance on held-out test samples (a ROC curve with its AUC), and a per-sample table of each test sample's predicted probability and predicted group.
+- **GIMIC:** the microbiome distances between the samples, with a view of how the samples compare and group together.
+- **LOCATE:** the metabolite levels predicted from the microbiome, together with how well each metabolite is predicted.
 
 ---
 
@@ -170,7 +152,7 @@ Every run returns the shared data overview and the reproducibility files above. 
 
 Reliability and faithfulness to the original tools come first:
 
-- Each tool **wraps the authors' own package** — no statistics are reimplemented.
+- Each tool **wraps the authors' own package**, so no statistics are reimplemented.
 - Each tool has a **reproduction test** against the authors' reference results.
 - Everything runs on **Python 3.13** (LOCATE was updated from Lightning 1 to 2 for this, and the conversion was validated against the paper's results).
 - Known limitations and non-determinism are **documented honestly**, not hidden.
