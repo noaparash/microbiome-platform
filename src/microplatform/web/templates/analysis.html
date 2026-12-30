@@ -414,7 +414,21 @@
         together, so the diversity figures carry no group tests.{% else %}When your samples form groups, the two
         diversity figures add group tests: these are <strong>exploratory</strong> (computed on the uploaded
         data, not corrected across this report, and not the tools' findings).{% endif %} To find which bacteria differ,
-        run “Find bacteria that differ” (miMic).</p>{# "All samples | Split by label": only when the run drew both. Plain links; the other choices travel along. #}{%- if view.can_pool %}
+        run “Find bacteria that differ” (miMic).</p>
+      {% if view.composition_levels %}
+        {# Plain links: each rank's figures were drawn with the run, so switching re-runs nothing. #}
+        {% set shown = view.composition_level(composition) %}
+        <nav class="level-switch" id="composition" aria-label="Composition level">
+          <span>Show composition at:</span>
+          {% for level in view.composition_levels %}
+            {% if level == shown %}
+              <strong aria-current="true">{{ level|capitalize }}</strong>
+            {% else %}
+              <a href="{{ url_for('main.analysis', run_id=view.run.id, composition=level, samples=('all' if pooled else None)) }}#composition">{{ level|capitalize }}</a>
+            {% endif %}
+          {% endfor %}
+        </nav>
+      {% endif %}{# "All samples | Split by label": only when the run drew both. Plain links; the other choices travel along. #}{%- if view.can_pool %}
         {% set picked = {"composition": composition or None,
                          "taxon_level": (taxon.rank if taxon and taxon.taxon else None),
                          "taxon": (taxon.taxon if taxon and taxon.taxon else None)} %}
@@ -429,20 +443,6 @@
           {% endif %}
         </nav>
       {%- endif %}
-      {% if view.composition_levels %}
-        {# Plain links: each rank's figures were drawn with the run, so switching re-runs nothing. #}
-        {% set shown = view.composition_level(composition) %}
-        <nav class="level-switch" id="composition" aria-label="Composition level">
-          <span>Show composition at:</span>
-          {% for level in view.composition_levels %}
-            {% if level == shown %}
-              <strong aria-current="true">{{ level|capitalize }}</strong>
-            {% else %}
-              <a href="{{ url_for('main.analysis', run_id=view.run.id, composition=level, samples=('all' if pooled else None)) }}#composition">{{ level|capitalize }}</a>
-            {% endif %}
-          {% endfor %}
-        </nav>
-      {% endif %}
       {% set overview_shown = view.overview_at(composition, pooled) %}
       {% if taxon %}
         {# The composition figures, then "Look at one taxon" beside them, then the rest of the overview. #}

@@ -172,6 +172,12 @@ def test_an_unknown_value_of_the_parameter_or_an_old_run_shows_the_split_view(ma
 
 # --- 2. the default view is what it was --------------------------------------------------------------------
 
+def test_a_page_without_the_switch_has_no_trace_of_it(made):
+    for case in ("none", "continuous", "one"):
+        page = _page(made[case])
+        assert "Show the figures for" not in page and 'id="samples"' not in page and "samples=all" not in page
+
+
 def test_the_default_page_is_the_old_page_apart_from_the_switch(made, tmp_path):
     run = made["binary"]
     with_switch = _page(run)
@@ -182,7 +188,8 @@ def test_the_default_page_is_the_old_page_apart_from_the_switch(made, tmp_path):
     clone = runs.load(old, run.id)
     _without_pooled(clone)
     assert not SWITCH.search(_page(clone))
-    assert SWITCH.sub("", with_switch) == _page(clone)
+    squeezed = lambda html: re.sub(r"\s+", " ", html)  # the switch's own line breaks aside, nothing else differs
+    assert squeezed(SWITCH.sub("", with_switch)) == squeezed(_page(clone))
 
 
 def test_a_run_made_before_the_switch_builds_a_zip_and_a_page(made, tmp_path):
