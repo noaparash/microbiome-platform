@@ -73,6 +73,7 @@ FOLDER_TEXT = {
     "0_tables/1_results/pairs_overview": "the three tables of the pair chart",
     "0_tables/1_results/comparisons": "the tables of the comparisons, one folder each",
     "0_tables/2_data_quality": "quality checks, per sample",
+    "0_tables/3_description/composition_bars": "composition of every sample in %, one file per taxonomy level",
     "0_tables/3_description": "what the data looks like, as tables (descriptive), and the group tests drawn on a "
                               "figure (*_tests.csv; exploratory: not corrected across the report)",
     "1_results": "the analysis result: the tool's findings. One PNG per figure",
@@ -122,6 +123,20 @@ TABLE_TEXT = {
     "alpha_diversity_tests": "the group tests drawn on the alpha diversity figure (exploratory)",
     "beta_pcoa_tests": "the group tests drawn on the PCoA figure: PERMANOVA and PERMDISP (exploratory)",
 }
+TABLE_TEXT |= {
+    "qc_per_sample": "one row per sample: sample, group, reads (total; empty unless the table is read counts), "
+                     "taxa_detected (columns above 0), species_detected (named species above 0; empty if the table "
+                     "names none), flag (within range, low reads, low taxa, low on both or no reads; empty without "
+                     "reads)",
+    "alpha_diversity_per_sample": "one row per sample: sample, group, shannon (natural log), richness (taxa above 0)",
+    "beta_bray_curtis_distances": "the Bray-Curtis distance (on relative abundance) between every two samples: "
+                                  "sample, then one column per sample",
+    "beta_pcoa_coordinates": "each sample on the first PCoA axes, as on the map: sample, group, PCo1, PCo2, ... "
+                             "(up to PCo10)",
+    "beta_pcoa_explained_variance": "axis, share_of_variation (0 to 1) of each of those axes",
+}
+RANK_TABLE_TEXT = ("each sample's share of each {rank}, in % of the sample's total: sample, then one column per "
+                   "{rank} (and Not named at {rank}, where there is any)")
 UNKNOWN_TABLE = "a table of this run"
 
 
@@ -151,7 +166,7 @@ def build_bundle(run: Run) -> bytes:
         run_id=run.id, counts_name=meta["counts_name"], created=meta["created"],
         analysis=engine["tool"] if engine else "preprocessing only", findings=findings, open_first=open_first,
         folders=describe_folders(layout, report is not None), tables_folder=TABLES,
-        tables=describe_tables(layout), plotly=PLOTLY_VERSION, settings=settings or "(not run yet)",
+        tables=describe_tables(layout, meta.get("sample_tables_note")), plotly=PLOTLY_VERSION, settings=settings or "(not run yet)",
         citations=_citations(engine, record))
 
     buffer = io.BytesIO()
@@ -207,17 +222,22 @@ def describe_folders(layout: Layout, with_report: bool = True) -> str:
     return "\n".join(lines) + "\n"
 
 
-def describe_tables(layout: Layout) -> str:
-    """Every file of 0_tables, in reading order, with one line of what it holds."""
+def describe_tables(layout: Layout, note: str | None = None) -> str:
+    """Every file of 0_tables, in reading order, with one line of what it holds; ``note``: why some per-sample
+    tables are missing."""
     paths = sorted((i.dest for i in layout.items if i.dest.startswith(f"{TABLES}/")), key=_order)
-    if not paths:
-        return "No tables: the analysis has not produced any.\n"
-    return "\n".join(f"  {path}\n      {table_text(path)}" for path in paths) + "\n"
+    lines = [f"  {path}\n      {table_text(path)}" for path in paths] or ["No tables: the analysis has not produced any."]
+    if note:
+        lines.append(f"\n{note}")
+    return "\n".join(lines) + "\n"
 
 
 def table_text(path: str) -> str:
     """What one table of 0_tables holds."""
-    return TABLE_TEXT.get(path.rsplit("/", 1)[-1].removesuffix(".csv"), UNKNOWN_TABLE)
+    name = path.rsplit("/", 1)[-1].removesuffix(".csv")
+    if "/composition_bars/" in path and name.endswith("_percent"):
+        return RANK_TABLE_TEXT.format(rank=name.split("_")[1])
+    return TABLE_TEXT.get(name, UNKNOWN_TABLE)
 
 
 def _order(path: str) -> str:

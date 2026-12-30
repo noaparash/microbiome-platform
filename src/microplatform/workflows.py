@@ -54,7 +54,7 @@ from microplatform.core.profiler import (
 from microplatform.engines import ENGINES
 from microplatform.engines.base import progress_to
 from microplatform.examples import EXAMPLE_COUNTS, EXAMPLE_TAGS
-from microplatform.reports import composition, figures, overview
+from microplatform.reports import composition, figures, overview, sample_tables
 from microplatform.reports.bundle import build_bundle
 from microplatform.router.goals import (GoalOption, Recommendation, get_goal, goal_options, large_table_caution,
                                         recommend)
@@ -553,6 +553,7 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
         # The same composition at every finer rank the table names, for the page's "Composition at" switch.
         figures.export(overview.composition_levels(dataset.raw_counts, dataset.labels, dataset.label_kind,
                                                    dataset=_dataset_name(run)), run.figures_dir)
+        _save_sample_tables(run, dataset)
         # Absolute: the engines change into this folder, so a relative one (mp.analyze(out_dir="runs"))
         # would point somewhere else once inside it.
         with progress_to(lambda text: run.update_meta(progress=text)):
@@ -567,6 +568,15 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
         run.set_status("failed", error={"message": exc.message, "fix": exc.fix}, progress=None)
         raise
     run.set_status("done", progress=None)
+
+
+def _save_sample_tables(run: runs.Run, dataset: Dataset) -> None:
+    """The overview's numbers per sample, for the results ZIP, from the same table and labels as its figures."""
+    shutil.rmtree(run.sample_tables_dir, ignore_errors=True)  # none of an earlier attempt stays
+    tables, note = sample_tables.sample_tables(dataset.raw_counts, dataset.labels, dataset.label_kind)
+    for name, table in tables.items():
+        run.save_sample_table(name, table)
+    run.update_meta(sample_tables_note=note)  # why some are missing, for the ZIP's README
 
 
 # --- Look at one taxon ----------------------------------------------------------------------

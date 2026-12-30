@@ -42,6 +42,12 @@ MORE_TABLES = {"apriori_test", "latent_representation"}
 PAIR_TABLES = {"overview_counts": "counts_per_pair", "overview_pairs": "taxa_per_pair", "overview_nodes": "kruskal_wallis"}
 FIGURE_FORMATS = {"png", "svg", "html", "csv", "tests", "original_png", "original_svg"}  # keys of ExportedFigure.files
 
+# The folder of each per-sample table (reports/sample_tables.py), as its pictures' folder.
+SAMPLE_TABLES = {"qc_per_sample": "quality", "alpha_diversity_per_sample": "overview",
+                 "beta_bray_curtis_distances": "overview", "beta_pcoa_coordinates": "overview",
+                 "beta_pcoa_explained_variance": "overview"}
+_RANK_TABLE = re.compile(rf"^composition_({'|'.join(LEVELS)})_percent$")
+
 _LEVEL_SUFFIX = re.compile(rf"^(.+)_({'|'.join(LEVELS)})$")
 
 
@@ -97,6 +103,7 @@ class Layout:
         engine = run.engine_record()
         _figures(layout, run)
         _tables(layout, run)
+        _sample_tables(layout, run)
         _rounds(layout, run, engine)
         for source, dest in ((run.counts_file, "inputs/counts.csv"), (run.labels_file, "inputs/labels.csv"),
                              (run.metabolites_file, "inputs/metabolites.csv"),
@@ -179,6 +186,22 @@ def _tables(layout: Layout, run: Run) -> None:
                 layout.add(layout.more(f"{MAIN['findings']}/{name}.csv"), path)
             else:
                 layout.add(layout.tables(f"{MAIN['findings']}/{name}.csv"), path)
+
+
+def _sample_tables(layout: Layout, run: Run) -> None:
+    """The per-sample tables, in 0_tables under their pictures' folders; the composition tables carry the
+    number and rank of their composition_bars picture. A run made before they existed has none."""
+    if not run.sample_tables_dir.exists():
+        return
+    for path in sorted(p for p in run.sample_tables_dir.iterdir() if p.is_file()):
+        rank = _RANK_TABLE.match(path.stem)
+        if path.stem in SAMPLE_TABLES:
+            layout.add(layout.tables(f"{MAIN[SAMPLE_TABLES[path.stem]]}/{path.stem}.csv"), path)
+        elif rank:
+            number = LEVELS.index(rank[1]) + 1
+            layout.add(layout.tables(f"{MAIN['overview']}/composition_bars/{number}_{rank[1]}_percent.csv"), path)
+        else:
+            layout.add(layout.more(f"other_sample_tables/{path.name}"), path)
 
 
 def _rounds(layout: Layout, run: Run, engine: dict | None) -> None:

@@ -70,7 +70,8 @@ FIGURE_NAMES = ("composition_bars", "composition_pie", "alpha_diversity", "beta_
                 "taxa_prevalence")
 VIOLIN = "composition_violin"  # only with split_violin=True and two groups, right after the pie
 
-__all__ = ["overview_figures", "composition_levels", "taxon_figures", "taxon_file_name", "alpha_diversity", "bray_curtis_pcoa", "sample_groups"]
+__all__ = ["overview_figures", "composition_levels", "taxon_figures", "taxon_file_name", "alpha_diversity",
+           "bray_curtis_distances", "bray_curtis_pcoa", "sample_groups"]
 
 OVERVIEW_UNAVAILABLE = ("The descriptive overview is not drawn for this table: it has negative values (it is "
                         "already log-transformed or z-scored), and composition, diversity and distances between "
@@ -309,6 +310,12 @@ def alpha_diversity(counts: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame({SHANNON: shannon, RICHNESS: (counts > 0).sum(axis=1)}, index=counts.index)
 
 
+def bray_curtis_distances(counts: pd.DataFrame) -> pd.DataFrame:
+    """Samples × samples Bray-Curtis distances on relative abundance (every sample needs some abundance)."""
+    relative = counts.div(counts.sum(axis=1), axis=0).to_numpy()
+    return pd.DataFrame(squareform(pdist(relative, metric="braycurtis")), index=counts.index, columns=counts.index)
+
+
 def bray_curtis_pcoa(counts: pd.DataFrame, axes: int = 2) -> tuple[pd.DataFrame, np.ndarray] | None:
     """PCoA (classical multidimensional scaling) of Bray-Curtis distances on relative abundance.
 
@@ -317,8 +324,7 @@ def bray_curtis_pcoa(counts: pd.DataFrame, axes: int = 2) -> tuple[pd.DataFrame,
     do not differ at all. Each axis's sign is fixed (largest coordinate positive), so the
     map is the same every time.
     """
-    relative = counts.div(counts.sum(axis=1), axis=0).to_numpy()
-    distances = squareform(pdist(relative, metric="braycurtis"))
+    distances = bray_curtis_distances(counts).to_numpy()
     n = len(distances)
     centre = np.eye(n) - 1 / n
     inner = -0.5 * centre @ (distances ** 2) @ centre

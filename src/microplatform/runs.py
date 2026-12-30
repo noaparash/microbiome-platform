@@ -75,6 +75,12 @@ class Run:
         return self.path / "tables"
 
     @property
+    def sample_tables_dir(self) -> Path:
+        """The per-sample tables of the results ZIP (``reports/sample_tables.py``). Apart from ``tables_dir``,
+        which the results page lists."""
+        return self.path / "sample_tables"
+
+    @property
     def rounds_dir(self) -> Path:
         """One folder per comparison miMic ran on chosen groups: ``rounds/<n>/`` (0 = the planned one)."""
         return self.path / "rounds"
@@ -91,12 +97,16 @@ class Run:
         """Remove the outputs of an earlier attempt, so a new run starts clean (inputs are kept)."""
         for file in (self.processed_file, self.record_file, self.engine_file):
             file.unlink(missing_ok=True)
-        for folder in (self.tables_dir, self.figures_dir, self.rounds_dir, self.path / "work"):
+        for folder in (self.tables_dir, self.sample_tables_dir, self.figures_dir, self.rounds_dir, self.path / "work"):
             shutil.rmtree(folder, ignore_errors=True)
 
     def save_table(self, name: str, table: pd.DataFrame) -> None:
         self.tables_dir.mkdir(parents=True, exist_ok=True)
         table.to_csv(self.tables_dir / f"{name}.csv", index=False)
+
+    def save_sample_table(self, name: str, table: pd.DataFrame) -> None:
+        self.sample_tables_dir.mkdir(parents=True, exist_ok=True)
+        table.to_csv(self.sample_tables_dir / f"{name}.csv", index=False)
 
     def table(self, name: str, rows: int | None = None) -> pd.DataFrame:
         # round_trip: read back exactly the numbers that were written (to the last digit)
