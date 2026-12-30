@@ -112,7 +112,7 @@ your data ──▶ Profiler ──▶ Router ──▶  Engine (iMic · miMic �
 
 Every analysis returns a tidy results bundle, shown on the website and downloadable as a single ZIP. It's made to be understood even if you've never used these tools before.
 
-**The figures.** Each figure comes four ways: a **PNG** to look at or drop into a slide (in the main folders), and, in `9_more`, an editable **SVG**, an **interactive HTML** version (unzip first; it opens in any browser) and the **CSV** of the exact numbers behind it. You get:
+**The figures.** Each figure comes four ways: a **PNG** to look at or drop into a slide (in `1_results`, `2_data_quality` and `3_description`), and, in `9_more`, an editable **SVG**, an **interactive HTML** version (unzip first; it opens in any browser) and the **CSV** of the exact numbers behind it. You get:
 
 - **The tool's findings:** for example, for miMic, a bar chart of *which bacteria differ between the groups*, where each bar is a bacterium coloured by the group it's higher in, so the result is clear at a glance.
 - **A friendly overview of your data itself:**
@@ -123,14 +123,16 @@ Every analysis returns a tidy results bundle, shown on the website and downloada
 Every figure carries a one-line caption saying what it shows and how to read it. Purely descriptive overviews are marked as descriptive, and statistical tests are marked as tests, so you always know which is which.
 
 **And everything needed to trust and reproduce a run:**
-- The **result tables** and the **cleaned (processed) table**, as CSV.
+- The **result tables**, the **cleaned (processed) table** and **per-sample tables** (quality checks, diversity,
+  distances between samples, composition at each taxonomy level), as CSV, together in `0_tables`.
 - **`9_more/run_info/record.json` / `analysis.json`:** every setting and version that was used, so the run can be repeated exactly.
 - **`README.txt`:** a plain-language summary of what was found and what is in each folder.
 
-**Open `report.html` first, then `README.txt`.** The ZIP's top level is those two files and four folders
-(`1_results`, `2_data_quality`, `3_description`, `9_more`). `report.html` shows every figure with its caption and
-method details, in reading order, in a single page that works offline. The main folders hold the PNGs and the main
-tables; everything else is in `9_more`.
+**Open `report.html` first, then `README.txt`.** The ZIP's top level is those two files and five folders
+(`0_tables`, `1_results`, `2_data_quality`, `3_description`, `9_more`). `report.html` shows every figure with its
+caption and method details, in reading order, in a single page that works offline. `0_tables` holds the tables to
+open, `1_results`, `2_data_quality` and `3_description` hold the pictures (PNG) under the same folder names, and
+everything else is in `9_more`, including the exact numbers drawn in each picture, next to its SVG.
 
 ---
 

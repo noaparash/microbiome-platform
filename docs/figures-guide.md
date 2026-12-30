@@ -13,8 +13,10 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
   need it, some don't.
 - **The page order** is always: the tool's result first, then data-quality checks, then a
   descriptive overview of the data (the same for every tool). In the results ZIP the same three
-  parts are the folders `1_results`, `2_data_quality` and `3_description`; the SVG, interactive
-  and CSV versions of every figure are in `9_more`, in the same order.
+  parts are the folders `1_results`, `2_data_quality` and `3_description` (the pictures, PNG); the
+  tables are in `0_tables`, under the same folder names; the SVG, interactive and CSV versions of
+  every figure are in `9_more`, in the same order. The exact numbers drawn in each picture are in
+  `9_more`, next to its SVG.
 
 **The labels used below:**
 - **Descriptive:** a picture of the data; nothing is tested.

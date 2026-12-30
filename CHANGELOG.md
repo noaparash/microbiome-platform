@@ -8,12 +8,22 @@ All notable changes to `microplatform`. The format follows
 
 ## [Unreleased]
 
+### Added
+- Per-sample tables in the results ZIP: `qc_per_sample` (reads, taxa and species detected, quality flag),
+  `alpha_diversity_per_sample`, `beta_bray_curtis_distances`, `beta_pcoa_coordinates` (up to 10 axes),
+  `beta_pcoa_explained_variance` and one `composition_bars/<n>_<rank>_percent` table per taxonomy level. They hold
+  the numbers of the descriptive figures, computed with the run; a run made before has none.
+
 ### Fixed
 - When analyses run inside the web processes (`MICROPLATFORM_JOBS=thread`, the default, for example one container without
   the worker service), gunicorn no longer restarts each process after about 1,000 requests, which stopped the analysis
   running in it. With a separate worker the restart stays.
 
 ### Changed
+- Results ZIP layout: the tables are in a new folder, `0_tables`: `processed_table.csv` directly in it, and the
+  tool's tables, the pair-overview and comparison tables and the figures' `_tests.csv` under the same folder names
+  as their pictures (their old path with `0_tables/` in front). The picture folders now hold only PNG files and
+  `comparison.txt`. Scripts that read the old paths need updating.
 - Documentation for 0.4.0: `docs/figures-guide.md` now covers three or more groups with miMic (the overview chart
   per level and its tables, a comparison and its `comparison.txt`) and the message shown when miMic's tree is not
   drawn, and its ZIP paths follow the new layout (`9_more/FIGURES.txt`); `docs/user-guide.md` gives the full text

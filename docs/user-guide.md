@@ -132,8 +132,10 @@ with about 56,000 species took about 6 hours, and its tree was not drawn (see `d
 taxonomy level, such as genus or family, in the Plan step: fewer bacteria are tested and drawn.
 
 **In the download.** The ZIP has a folder per comparison with a short `comparison.txt` (the threshold and why,
-the result of the gate test, and the counts), and the overview's charts and tables in `1_results/pairs_overview` (`counts_per_pair`, `taxa_per_pair`, and
-`kruskal_wallis`: a Kruskal-Wallis test over all the groups for each taxon).
+the result of the gate test, and the counts) and its pictures; its tables are under the same folder name in
+`0_tables`. The overview's charts are in `1_results/pairs_overview`, and their tables in
+`0_tables/1_results/pairs_overview` (`counts_per_pair`, `taxa_per_pair`, and `kruskal_wallis`: a Kruskal-Wallis test
+over all the groups for each taxon).
 
 **For a methods section** (adapt as needed): "Differences between groups were tested with miMic (Shtossel et al.,
 Genome Biol 2024), run unchanged on each comparison. With three or more groups, every pair of groups was first
@@ -248,10 +250,25 @@ Templates of all three are on the website (in every error message, and under
   file that works offline, each with a CSV of the exact data plotted.
 - **"Download everything"**: one ZIP. Open **`report.html`** first: one page, which works
   offline, with every figure and its caption. Then read **`README.txt`**, which says what is in
-  each folder. The folders `1_results`, `2_data_quality` and `3_description` hold one PNG per figure
-  and the main tables. `9_more` holds the rest: the SVG, the interactive pages (unzip the download
-  before opening them), the CSV behind each figure, your input files, and the reproducibility
-  record (every setting and version).
+  each folder and in each table. **`0_tables`** holds the tables to open (CSV): the processed table
+  directly in it, and the others under the same folder names as their pictures. `1_results`,
+  `2_data_quality` and `3_description` hold one PNG per figure. `9_more` holds the rest: the SVG, the
+  interactive pages (unzip the download before opening them), the CSV with the exact numbers drawn in
+  each picture, next to its SVG, your input files, and the reproducibility record (every setting and
+  version).
+  - `0_tables/1_results`: the tool's result tables.
+  - `0_tables/2_data_quality/qc_per_sample.csv`, one row per sample: `sample`, `group`, `reads` (empty
+    unless the table is read counts), `taxa_detected`, `species_detected` (empty if the table names no
+    species) and `flag` (within range, low reads, low taxa, low on both or no reads; empty without reads).
+  - `0_tables/3_description`: `alpha_diversity_per_sample.csv` (`sample`, `group`, `shannon`,
+    `richness`), `beta_bray_curtis_distances.csv` (every sample against every sample),
+    `beta_pcoa_coordinates.csv` (`sample`, `group`, `PCo1` up to `PCo10`),
+    `beta_pcoa_explained_variance.csv` (`axis`, `share_of_variation`),
+    `composition_bars/<n>_<rank>_percent.csv` (each sample's % of every taxon of that rank), and the
+    group tests drawn on a figure (`*_tests.csv`).
+
+  A table with negative values (already log-transformed or z-scored) has no per-sample tables, and with
+  fewer than 3 samples there are no distance or PCoA tables; the `README.txt` says so.
 - **A data overview**, the same for every task, at the end of the results. It
   holds the standard figures that describe a microbiome dataset. They are
   **mostly descriptive**. When your samples form groups (a labels file with
