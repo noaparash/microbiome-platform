@@ -20,6 +20,9 @@ from microplatform.references import TOOLS, get_tool
 from microplatform.router.goals import GOALS
 
 FINER = {f"composition_{kind}_{rank}" for rank in FINE_RANKS for kind in ("bars", "pie")}  # the "Composition at" switch
+# With labels that make groups, the figures split by label are also drawn for all samples together.
+ALL_SAMPLES = {"composition_pie_all", "alpha_diversity_all", "beta_pcoa_all",
+               *{f"composition_pie_{rank}_all" for rank in FINE_RANKS}}
 
 ROOT = Path(__file__).parents[1]
 
@@ -110,7 +113,7 @@ def test_analyze_runs_a_whole_analysis_without_the_website(tmp_path):
     # With labels, the recommended task is miMic (its own cladogram first); data-quality figures come with every run.
     assert view.engine["tool"] == "miMic"
     assert {f.name for f in view.figures} == {"reads_per_sample", "reads_vs_taxa", "mimic_cladogram", "mimic_significant_taxa",
-                                               "mimic_rp_sp", *OVERVIEW, *FINER}
+                                               "mimic_rp_sp", *OVERVIEW, *FINER, *ALL_SAMPLES}
 
 
 def test_every_goal_has_a_tool_reference():

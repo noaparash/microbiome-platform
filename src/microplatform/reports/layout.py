@@ -140,7 +140,7 @@ def _stem(fig: ExportedFigure) -> tuple[str, str]:
     (``view``) goes in ``all_samples/``, named as its split twin."""
     if fig.view:
         sub, stem = _stem(replace(fig, name=fig.name[: -len(fig.view) - 1], view=""))
-        return "/".join(p for p in (POOLED_FOLDER, sub) if p), stem
+        return POOLED_FOLDER, f"{sub}_{stem}" if sub else stem  # one flat folder: composition_pie_1_phylum.png
     leveled = family(fig)
     if leveled and leveled[1] in LEVELS:
         base, level = leveled

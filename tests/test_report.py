@@ -66,7 +66,8 @@ def test_badges_mark_descriptive_and_exploratory_captions(run, page):
 def test_the_composition_switch_offers_the_ranks_the_run_drew_and_opens_at_the_runs_level(run, page):
     drawn = {f.level for f in load_manifest(run.figures_dir) if f.level}
     assert len(drawn) > 1
-    options = re.findall(r'<option value="(\w+)"( selected)?>', page)
+    level_select = re.search(r'<select id="lvl">.*?</select>', page, re.S).group(0)  # not the samples switch
+    options = re.findall(r'<option value="(\w+)"( selected)?>', level_select)
     assert {o for o, _ in options} == drawn
     assert [o for o, selected in options if selected] == ["species"]  # the example's own level (species)
     blocks = re.findall(r'<div class="comp" data-level="(\w+)"( hidden)?>', page)

@@ -217,7 +217,7 @@ def test_the_zip_only_adds_the_all_samples_files(made, case, tmp_path):
             assert new[name] == data, name  # nothing changed
     assert {n for n in added if n.startswith("3_description/")} >= {
         f"3_description/{POOLED_FOLDER}/alpha_diversity.png", f"3_description/{POOLED_FOLDER}/beta_pcoa.png",
-        f"3_description/{POOLED_FOLDER}/composition_pie/1_phylum.png"}
+        f"3_description/{POOLED_FOLDER}/composition_pie_1_phylum.png"}
     assert {n for n in added if n.startswith("9_more/")} >= {
         f"9_more/3_description/{POOLED_FOLDER}/alpha_diversity.{ext}" for ext in ("svg", "html", "csv")}
     assert not any(n.endswith("_tests.csv") for n in added)
