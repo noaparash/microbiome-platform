@@ -120,7 +120,7 @@ def test_results_zip_has_the_mimic_tables_and_citation(numeric_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(numeric_run))) as zf:
         names = set(zf.namelist())
         readme = zf.read("README.txt").decode()
-    assert {"report.html", "1_results/significant_taxa.csv", "9_more/1_results/apriori_test.csv",
+    assert {"report.html", "0_tables/1_results/significant_taxa.csv", "9_more/1_results/apriori_test.csv",
             "9_more/run_info/analysis.json", "9_more/1_results/mimic_significant_taxa.svg",
             "9_more/1_results/mimic_rp_sp.csv", "1_results/mimic_rp_sp.png", "9_more/1_results/mimic_rp_sp.svg",
             "9_more/1_results/mimic_rp_sp_original.png"} <= names

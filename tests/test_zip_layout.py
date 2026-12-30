@@ -1,5 +1,6 @@
 """The results ZIP: where every file goes, and that none is lost or doubled (reports/layout.py, bundle.py)."""
 
+import html
 import io
 import re
 import zipfile
@@ -13,7 +14,7 @@ from microplatform.reports import bundle, layout as lay
 from microplatform.reports.layout import Layout, slug
 from tests import multigroup_data as md
 
-TOP = {"report.html", "README.txt", "1_results", "2_data_quality", "3_description", "9_more"}
+TOP = {"report.html", "README.txt", "0_tables", "1_results", "2_data_quality", "3_description", "9_more"}
 WEB_ONLY_SUFFIXES = {".lock", ".tmp", ".log"}
 
 
@@ -54,7 +55,7 @@ def excluded(run, path: Path) -> str | None:
     return None
 
 
-def test_the_top_level_holds_only_the_report_the_readme_and_four_folders(three):
+def test_the_top_level_holds_only_the_report_the_readme_and_five_folders(three):
     _, names = zipped(three)
     assert {n.split("/")[0] for n in names} == TOP
 
@@ -78,14 +79,33 @@ def test_every_file_of_the_run_is_in_the_zip_exactly_once(three):
             assert files[item.dest] == item.source.read_bytes(), item.dest
 
 
-def test_the_main_folders_hold_only_png_and_main_tables(three):
+PICTURES = ("1_results", "2_data_quality", "3_description")
+
+
+def test_the_picture_folders_hold_only_png_and_every_table_is_in_0_tables_or_9_more(three):
     _, names = zipped(three)
     for n in names:
-        if n.split("/")[0] in ("1_results", "2_data_quality", "3_description"):
-            assert n.endswith((".png", ".csv", ".txt")), n
+        if n.split("/")[0] in PICTURES:
+            assert n.endswith(".png") or n.endswith("/comparison.txt"), n
             assert not n.endswith("_original.png")
+        if n.endswith(".csv"):
+            assert n.split("/")[0] in ("0_tables", "9_more"), n
+        if n.startswith("0_tables/"):
+            assert n.endswith(".csv"), n
+        if n.endswith(".png") and not n.startswith("9_more/"):
+            assert n.split("/")[0] in PICTURES, n
     assert not [n for n in names if n.endswith((".svg", ".html", ".json")) and not n.startswith("9_more/")
                 and n != "report.html"]
+    assert {"0_tables/processed_table.csv", "0_tables/3_description/alpha_diversity_tests.csv",
+            "0_tables/3_description/beta_pcoa_tests.csv"} <= set(names)
+
+
+def test_every_link_in_the_report_leads_to_a_file_of_the_zip(three):
+    files, names = zipped(three)
+    links = [h for h in re.findall(r'href="([^"]+)"', files["report.html"].decode())
+             if not h.startswith(("#", "data:", "http:", "https:", "mailto:"))]
+    assert any(h.startswith("0_tables/") for h in links)
+    assert {html.unescape(h) for h in links} <= set(names)
 
 
 def test_levels_have_a_folder_and_are_numbered_in_tree_order(three):
@@ -93,8 +113,8 @@ def test_levels_have_a_folder_and_are_numbered_in_tree_order(three):
     pair = [n for n in names if n.startswith("1_results/pairs_overview/") and n.endswith(".png")]
     assert sorted(pair) == [f"1_results/pairs_overview/{i}_{level}.png" for i, level in
                             enumerate(("phylum", "class", "order", "family", "genus", "species", "leaves"), 1)]
-    assert {"1_results/pairs_overview/kruskal_wallis.csv", "1_results/pairs_overview/counts_per_pair.csv",
-            "1_results/pairs_overview/taxa_per_pair.csv"} <= set(names)
+    assert {"0_tables/1_results/pairs_overview/kruskal_wallis.csv", "0_tables/1_results/pairs_overview/counts_per_pair.csv",
+            "0_tables/1_results/pairs_overview/taxa_per_pair.csv"} <= set(names)
     assert "3_description/composition_bars/6_species.png" in names and "3_description/composition_pie/1_phylum.png" in names
     assert not any("overview" in n.replace("pairs_overview", "").replace("after_overview", "") for n in names)
 
@@ -110,6 +130,10 @@ def test_comparisons_have_readable_names_and_a_short_file(three):
         assert f"1_results/comparisons/{folder}/mimic_cladogram.png" in files
     assert "9_more/1_results/comparisons/1_A_vs_B_planned/apriori_test.csv" in files  # the gate table is in 9_more
     assert "1_results/comparisons/1_A_vs_B_planned/apriori_test.csv" not in files
+    assert "0_tables/1_results/comparisons/1_A_vs_B_planned/apriori_test.csv" not in files
+    assert "0_tables/1_results/comparisons/1_A_vs_B_planned/significant_taxa.csv" in files
+    text = files["1_results/comparisons/1_A_vs_B_planned/comparison.txt"].decode()
+    assert "the tables are in 0_tables/1_results/comparisons/1_A_vs_B_planned/" in text
 
 
 def test_the_gate_line_says_where_it_passed_or_that_only_the_leaf_test_ran(three, tmp_path):
@@ -169,15 +193,21 @@ def test_the_readme_describes_exactly_the_folders_there_are(three):
     assert order.index("1_results/comparisons/1_A_vs_B_planned") == order.index("1_results/comparisons") + 1
     assert "Unzip the whole download" in text and "report.html" in text and "9_more/plotly.min.js" in text
     assert "9_more/FIGURES.txt" in text
+    main = {d for d in directories if d.split("/")[0] != "9_more"}
+    assert main <= listed, main - listed  # every folder of the tables and the pictures has its line
+    described = re.findall(r"^ {2}(0_tables/\S+\.csv)\n {6}(\S.*)$", text, flags=re.M)
+    assert sorted(p for p, _ in described) == sorted(n for n in names if n.startswith("0_tables/"))
+    assert not [p for p, line in described if line == bundle.UNKNOWN_TABLE]
 
 
-def test_the_readme_of_a_preprocessing_only_run_keeps_the_processed_table_up_front(tmp_path):
+def test_a_preprocessing_only_run_has_its_processed_table_in_0_tables(tmp_path):
     from microplatform.examples import EXAMPLE_COUNTS
     import microplatform as mp
 
     view = mp.analyze(EXAMPLE_COUNTS, out_dir=tmp_path / "runs", cache_dir=tmp_path / "cache")
     files, names = zipped(view.run)
-    assert "1_results/processed_table.csv" in files and "9_more/processed_table.csv" not in files
+    assert "0_tables/processed_table.csv" in files and "9_more/processed_table.csv" not in files
+    assert "1_results/processed_table.csv" not in files
     assert not [n for n in names if n.startswith("1_results/comparisons")]
     listed = set(re.findall(r"^ {2}(\S+)/\s", files["README.txt"].decode(), flags=re.M))
     assert "1_results/comparisons" not in listed and "1_results/pairs_overview" not in listed

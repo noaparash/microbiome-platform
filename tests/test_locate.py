@@ -170,6 +170,6 @@ def test_locate_runs_end_to_end_from_files(dataset, tmp_path):
     import io
     import zipfile
     names = zipfile.ZipFile(io.BytesIO(workflows.build_bundle(view.run))).namelist()
-    assert {"9_more/inputs/metabolites.csv", "1_results/metabolite_scores.csv", "9_more/run_info/analysis.json", "report.html"} <= set(names)
+    assert {"9_more/inputs/metabolites.csv", "0_tables/1_results/metabolite_scores.csv", "9_more/run_info/analysis.json", "report.html"} <= set(names)
     readme = zipfile.ZipFile(io.BytesIO(workflows.build_bundle(view.run))).read("README.txt").decode()
     assert "LOCATE: Shtossel O" in readme  # cited from the single source

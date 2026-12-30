@@ -193,7 +193,7 @@ def test_every_comparison_of_three_groups_keeps_its_results(root, monkeypatch):
     with zipfile.ZipFile(io.BytesIO(build_bundle(run))) as archive:
         texts = [archive.read(n).decode() for n in archive.namelist() if n.endswith("comparison.txt")]
         assert len(texts) == 2
-        assert all(ONLY_TREE in t and "The tables are in this folder" in t for t in texts)
+        assert all(ONLY_TREE in t and "The pictures are in this folder" in t and "the tables are in 0_tables/" in t for t in texts)
         assert archive.read("report.html").decode().replace("&#x27;", "'").count(ONLY_TREE) >= 2
 
 

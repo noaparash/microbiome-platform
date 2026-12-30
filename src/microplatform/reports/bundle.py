@@ -1,9 +1,9 @@
 """'Download everything': one ZIP. Open ``report.html`` first, then ``README.txt``.
 
-The top level holds only those two files and the folders ``1_results``, ``2_data_quality``,
-``3_description`` and ``9_more`` (``layout.py`` decides where each file goes). The main folders hold one PNG
-per figure and the main tables; the SVG, the interactive pages, the CSV behind each figure and the technical
-files are in ``9_more``, in the same order. One copy of plotly serves every interactive page.
+The top level holds only those two files and the folders ``0_tables``, ``1_results``, ``2_data_quality``,
+``3_description`` and ``9_more`` (``layout.py`` decides where each file goes). ``0_tables`` holds the tables;
+the three picture folders hold one PNG per figure; the SVG, the interactive pages, the CSV behind each figure
+and the technical files are in ``9_more``, in the same order. One copy of plotly serves every interactive page.
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ from plotly.offline import get_plotlyjs
 
 from microplatform.references import get_tool
 from microplatform.reports.figures import load_manifest
-from microplatform.reports.layout import COMPARISONS, MAIN, MORE, PLOTLY_FILE, Layout
+from microplatform.reports.layout import COMPARISONS, MAIN, MORE, PLOTLY_FILE, TABLES, Layout
 from microplatform.reports.report import build_report
 from microplatform.runs import Run
 
@@ -39,6 +39,11 @@ Analysis: {analysis}
 {open_first}{findings}What is in this folder
 -----------------------
 {folders}
+The exact numbers drawn in each picture are in 9_more, next to its SVG.
+
+The tables in {tables_folder}
+-----------------------
+{tables}
 Interactive figures
 -------------------
 Unzip the whole download before you open the interactive pages (the .html files in 9_more): they use the
@@ -62,15 +67,22 @@ OPEN_FIRST = ("Open report.html first: every figure with its caption, in one pag
               "Then come back here to find the files.\n\n")
 
 FOLDER_TEXT = {
-    "1_results": "the analysis result: the tool's findings. One PNG per figure and the main tables (CSV)",
-    "1_results/pairs_overview": "one chart per taxonomy level (1_phylum … 6_species, 7_leaves): for every pair of groups, how many "
-                                "taxa differ; and its three tables: counts_per_pair, taxa_per_pair, kruskal_wallis",
+    "0_tables": "the tables to open (CSV), in the same folder names as the pictures; processed_table.csv is "
+                "directly in it",
+    "0_tables/1_results": "the tool's result tables",
+    "0_tables/1_results/pairs_overview": "the three tables of the pair chart",
+    "0_tables/1_results/comparisons": "the tables of the comparisons, one folder each",
+    "0_tables/2_data_quality": "quality checks, per sample",
+    "0_tables/3_description": "what the data looks like, as tables (descriptive), and the group tests drawn on a "
+                              "figure (*_tests.csv; exploratory: not corrected across the report)",
+    "1_results": "the analysis result: the tool's findings. One PNG per figure",
+    "1_results/pairs_overview": "one chart per taxonomy level (1_phylum … 6_species, 7_leaves): for every pair of "
+                                "groups, how many taxa differ",
     "1_results/comparisons": "the comparisons of this analysis, one folder each, in the order they were made; "
                              "each has a short comparison.txt (threshold, why, the a-priori test, the counts)",
     "2_data_quality": "quality checks of the uploaded table (sequencing depth, taxa per sample)",
     "3_description": "what the data looks like (composition, diversity, sparsity): descriptive, the same for "
-                     "every tool, not the analysis result. *_tests.csv are the group tests drawn on a figure "
-                     "(exploratory: not corrected across the report)",
+                     "every tool, not the analysis result",
     "3_description/composition_bars": "composition at each taxonomy level, 1_phylum … 6_species",
     "3_description/composition_pie": "the same as pie charts, 1_phylum … 6_species",
     "9_more": "everything else, in the same order as the folders above",
@@ -84,9 +96,33 @@ FOLDER_TEXT = {
 }
 EXTRA_TEXT = {
     "9_more/FIGURES.txt": "every figure's title, caption (how to read it) and method details",
-    "9_more/processed_table.csv": "the table the analysis used (MIPMLP output, or your upload as it is)",
     "9_more/plotly.min.js": "the one copy of plotly that every interactive page uses",
 }
+COMPARISON_FOLDER_TEXT = {
+    MAIN["findings"]: "this comparison: its tree, other pictures and comparison.txt",
+    f"{TABLES}/{MAIN['findings']}": "this comparison's tables",
+}
+
+# One line of meaning for every table in 0_tables, by file name.
+TABLE_TEXT = {
+    "processed_table": "the table the analysis used (MIPMLP output, or your upload as it is): one row per sample, "
+                       "one column per feature",
+    "significant_taxa": "the taxa miMic's tree test found: statistic, p-value, direction and what found each",
+    "leaf_test_only": "taxa found by the plain leaf test only (miMic's baseline, not miMic's result)",
+    "counts_per_pair": "for every pair of groups and level: how many taxa were tested and how many differ",
+    "taxa_per_pair": "for every pair of groups and taxon: p, q (corrected) and the group it is higher in",
+    "kruskal_wallis": "for every taxon, one test across all groups (Kruskal-Wallis): statistic, p and q",
+    "predictions": "iMic's prediction for each sample: test or training, true group, probability",
+    "test_metrics": "how well iMic predicted the test samples (AUC, accuracy, balanced accuracy)",
+    "distance_matrix": "GIMIC's distance between every two samples",
+    "map_coordinates": "each sample's position on the GIMIC map, and its group",
+    "group_distances": "the average GIMIC distance within and between groups (descriptive)",
+    "metabolite_scores": "how well LOCATE predicted each metabolite in the test samples (Spearman)",
+    "predicted_metabolites_test": "the levels LOCATE predicted for the test samples, one column per metabolite",
+    "alpha_diversity_tests": "the group tests drawn on the alpha diversity figure (exploratory)",
+    "beta_pcoa_tests": "the group tests drawn on the PCoA figure: PERMANOVA and PERMDISP (exploratory)",
+}
+UNKNOWN_TABLE = "a table of this run"
 
 
 def build_bundle(run: Run) -> bytes:
@@ -114,7 +150,8 @@ def build_bundle(run: Run) -> bytes:
     readme = README.format(
         run_id=run.id, counts_name=meta["counts_name"], created=meta["created"],
         analysis=engine["tool"] if engine else "preprocessing only", findings=findings, open_first=open_first,
-        folders=describe_folders(layout, report is not None), plotly=PLOTLY_VERSION, settings=settings or "(not run yet)",
+        folders=describe_folders(layout, report is not None), tables_folder=TABLES,
+        tables=describe_tables(layout), plotly=PLOTLY_VERSION, settings=settings or "(not run yet)",
         citations=_citations(engine, record))
 
     buffer = io.BytesIO()
@@ -149,20 +186,38 @@ def share_plotly(page: str, dest: str) -> str:
 
 def describe_folders(layout: Layout, with_report: bool = True) -> str:
     """The README's list of folders: only those this ZIP has, each comparison named."""
-    present = layout.folders
+    comparisons = f"{MAIN['findings']}/{COMPARISONS}/"
+
+    def listed(folder: str) -> bool:
+        inner = folder.removeprefix(f"{TABLES}/")
+        return inner.count("/") <= 1 or inner.startswith(comparisons)
+
     lines = []
-    for path in sorted({f for f in present if f.count("/") <= 1} | {f for f in present if f.startswith(f"{MAIN['findings']}/{COMPARISONS}/")},
-                       key=_order):  # a folder is followed by its own folders
+    for path in sorted(filter(listed, layout.folders), key=_order):  # a folder is followed by its own folders
         text = FOLDER_TEXT.get(path)
-        if text is None and path.startswith(f"{MAIN['findings']}/{COMPARISONS}/"):
-            text = "this comparison: its tree, tables and comparison.txt"
+        if text is None:
+            text = next((words for root, words in COMPARISON_FOLDER_TEXT.items()
+                         if path.startswith(f"{root}/{COMPARISONS}/")), None)
         if text is None:
             continue
-        lines.append(f"  {path}/  ".ljust(46) + text)
-    lines += [f"  {path}  ".ljust(46) + text for path, text in EXTRA_TEXT.items() if any(i.dest == path for i in layout.items)]
+        lines.append(f"{f'  {path}/':<45} {text}")
+    lines += [f"{f'  {path}':<45} {text}" for path, text in EXTRA_TEXT.items() if any(i.dest == path for i in layout.items)]
     if with_report:
-        lines.append("  report.html  ".ljust(46) + "every figure with its caption, in one page (open this first)")
+        lines.append(f"{'  report.html':<45} every figure with its caption, in one page (open this first)")
     return "\n".join(lines) + "\n"
+
+
+def describe_tables(layout: Layout) -> str:
+    """Every file of 0_tables, in reading order, with one line of what it holds."""
+    paths = sorted((i.dest for i in layout.items if i.dest.startswith(f"{TABLES}/")), key=_order)
+    if not paths:
+        return "No tables: the analysis has not produced any.\n"
+    return "\n".join(f"  {path}\n      {table_text(path)}" for path in paths) + "\n"
+
+
+def table_text(path: str) -> str:
+    """What one table of 0_tables holds."""
+    return TABLE_TEXT.get(path.rsplit("/", 1)[-1].removesuffix(".csv"), UNKNOWN_TABLE)
 
 
 def _order(path: str) -> str:

@@ -1,9 +1,11 @@
 """Where every file of a run goes in the results ZIP (and nothing else about the ZIP).
 
-The ZIP has, at its top, only ``report.html``, ``README.txt`` and the folders ``1_results``,
-``2_data_quality``, ``3_description`` and ``9_more``. The main folders hold one PNG per figure and the
-main tables; everything else (SVG, the interactive HTML, the CSV behind each figure, the inputs, the
-processed table and the technical records) is in ``9_more``, in the same order, under the same names.
+The ZIP has, at its top, only ``report.html``, ``README.txt`` and the folders ``0_tables``, ``1_results``,
+``2_data_quality``, ``3_description`` and ``9_more``. ``0_tables`` holds the tables a reader opens: the
+processed table, and, under the same folder names as the pictures, the tool's tables and the group tests of
+a figure. The three picture folders hold one PNG per figure; everything else (SVG, the interactive HTML, the
+CSV behind each figure, the inputs and the technical records) is in ``9_more``, in the same order, under
+the same names.
 
 Figures that exist at several taxonomy levels get a folder of their own, numbered in the order of the
 tree: ``1_phylum`` … ``6_species``, ``7_leaves``. Each comparison of an analysis with three or more groups
@@ -27,13 +29,14 @@ from microplatform.reports.figures import ExportedFigure, load_manifest
 from microplatform.runs import Run
 
 MAIN = {"findings": "1_results", "quality": "2_data_quality", "overview": "3_description"}
+TABLES = "0_tables"  # a table sits at the path of its picture folder, under this one
 MORE = "9_more"
 COMPARISONS = "comparisons"
 PLOTLY_FILE = f"{MORE}/plotly.min.js"
 LEVELS = ("phylum", "class", "order", "family", "genus", "species", "leaves")  # the tree's order, 1 … 7
 FAMILY_NAMES = {"mimic_overview": "pairs_overview"}  # one name for the pair chart, not "overview" twice
 
-# The tables that go to the main folder are the ones a reader opens; these are for the reproduction only.
+# The tables that go to 0_tables are the ones a reader opens; these are for the reproduction only.
 MORE_TABLES = {"apriori_test", "latent_representation"}
 # The overview tables of three or more groups sit beside the pair chart, under plain names.
 PAIR_TABLES = {"overview_counts": "counts_per_pair", "overview_pairs": "taxa_per_pair", "overview_nodes": "kruskal_wallis"}
@@ -74,6 +77,9 @@ class Layout:
     def more(self, dest: str) -> str:
         return f"{MORE}/{dest}"
 
+    def tables(self, dest: str) -> str:
+        return f"{TABLES}/{dest}"
+
     @property
     def folders(self) -> set[str]:
         """Every folder that holds a file, from the top down."""
@@ -90,7 +96,7 @@ class Layout:
         layout = cls()
         engine = run.engine_record()
         _figures(layout, run)
-        _tables(layout, run, engine)
+        _tables(layout, run)
         _rounds(layout, run, engine)
         for source, dest in ((run.counts_file, "inputs/counts.csv"), (run.labels_file, "inputs/labels.csv"),
                              (run.metabolites_file, "inputs/metabolites.csv"),
@@ -131,7 +137,8 @@ def _stem(fig: ExportedFigure) -> tuple[str, str]:
 
 
 def _place_figure(layout: Layout, run: Run, fig: ExportedFigure, folder: str, figures_dir: Path, stem: str) -> None:
-    """The PNG (and the group tests) in ``folder``; every other format in 9_more, under the same path."""
+    """The PNG in ``folder``, the group tests under the same path in 0_tables, and every other format under the
+    same path in 9_more."""
     for fmt, name in fig.files.items():
         source = figures_dir / name
         if not source.is_file():
@@ -139,7 +146,7 @@ def _place_figure(layout: Layout, run: Run, fig: ExportedFigure, folder: str, fi
         if fmt == "png":
             layout.add(f"{folder}/{stem}.png", source)
         elif fmt == "tests":
-            layout.add(f"{folder}/{stem}_tests.csv", source)
+            layout.add(layout.tables(f"{folder}/{stem}_tests.csv"), source)
         elif fmt in ("svg", "csv", "html"):
             layout.add(layout.more(f"{folder}/{stem}.{fmt}"), source, interactive=fmt == "html" and not fig.rendered)
         elif fmt in ("original_png", "original_svg"):
@@ -160,20 +167,18 @@ def _figures(layout: Layout, run: Run) -> None:
                 layout.add(layout.more(f"other_figure_files/{path.name}"), path)
 
 
-def _tables(layout: Layout, run: Run, engine: dict | None) -> None:
-    preprocessing_only = engine is None or engine.get("tool") == "MIPMLP"
+def _tables(layout: Layout, run: Run) -> None:
     if run.processed_file.exists():
-        where = f"{MAIN['findings']}/processed_table.csv" if preprocessing_only else layout.more("processed_table.csv")
-        layout.add(where, run.processed_file)
+        layout.add(layout.tables("processed_table.csv"), run.processed_file)
     if run.tables_dir.exists():
         for path in sorted(run.tables_dir.glob("*.csv")):
             name = path.stem
             if name in PAIR_TABLES:
-                layout.add(f"{MAIN['findings']}/pairs_overview/{PAIR_TABLES[name]}.csv", path)
+                layout.add(layout.tables(f"{MAIN['findings']}/pairs_overview/{PAIR_TABLES[name]}.csv"), path)
             elif name in MORE_TABLES:
                 layout.add(layout.more(f"{MAIN['findings']}/{name}.csv"), path)
             else:
-                layout.add(f"{MAIN['findings']}/{name}.csv", path)
+                layout.add(layout.tables(f"{MAIN['findings']}/{name}.csv"), path)
 
 
 def _rounds(layout: Layout, run: Run, engine: dict | None) -> None:
@@ -206,7 +211,8 @@ def _rounds(layout: Layout, run: Run, engine: dict | None) -> None:
             layout.add(layout.more(f"{folder}/engine.json"), path)
         elif rest[0] == "tables":
             name = path.stem
-            where = layout.more(f"{folder}/{path.name}") if name in MORE_TABLES else f"{folder}/{path.name}"
+            place = layout.more if name in MORE_TABLES else layout.tables
+            where = place(f"{folder}/{path.name}")
             layout.add(where, path)
         elif rest[0] == "figures" and path.suffix != ".json":
             continue  # placed from the manifest below
@@ -272,7 +278,7 @@ def comparison_text(run: Run, entry: dict, index: int, folder: str) -> str:
     if saved.get("notes"):
         lines += ["", "How to read it:"] + [f"- {s}" for s in saved["notes"]]
     failure = (saved.get("record") or {}).get("plot_failure") or {}
-    here = "The tables are" if TREE_NAME in failure.get("not_drawn", ()) else "The tables and the tree are"
-    lines += ["", f"{here} in this folder; the SVG, the interactive pages, the data behind each "
-              f"figure and the technical files are in {MORE}/{folder}/."]
+    here = "The pictures are" if TREE_NAME in failure.get("not_drawn", ()) else "The tree and the other pictures are"
+    lines += ["", f"{here} in this folder; the tables are in {TABLES}/{folder}/; the SVG, the interactive pages, "
+              f"the data behind each figure and the technical files are in {MORE}/{folder}/."]
     return "\n".join(lines) + "\n"

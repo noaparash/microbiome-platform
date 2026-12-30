@@ -177,7 +177,7 @@ def test_figure_files_cannot_escape_the_run(finished_run):
 def test_bundle_has_everything(finished_run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(finished_run))) as zf:
         names = set(zf.namelist())
-        assert {"report.html", "README.txt", "9_more/run_info/record.json", "1_results/processed_table.csv",
+        assert {"report.html", "README.txt", "9_more/run_info/record.json", "0_tables/processed_table.csv",
                 "9_more/inputs/counts.csv", "9_more/inputs/labels.csv"} <= names
         assert "2_data_quality/reads_per_sample.png" in names  # the main folders hold the PNG
         assert {f"9_more/2_data_quality/reads_per_sample.{fmt}" for fmt in FORMATS if fmt != "png"} <= names

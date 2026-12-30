@@ -25,12 +25,12 @@ def page(run):
     return report.build_report(run)
 
 
-def test_zip_top_level_is_the_report_the_readme_and_four_folders(run):
+def test_zip_top_level_is_the_report_the_readme_and_five_folders(run):
     with zipfile.ZipFile(io.BytesIO(workflows.build_bundle(run))) as zf:
         names = zf.namelist()
     assert {n for n in names if "/" not in n} == {"report.html", "README.txt"}
-    assert {n.split("/")[0] for n in names if "/" in n} <= {"1_results", "2_data_quality", "3_description", "9_more"}
-    assert {"9_more/FIGURES.txt", "1_results/processed_table.csv", "9_more/inputs/counts.csv",
+    assert {n.split("/")[0] for n in names if "/" in n} <= {"0_tables", "1_results", "2_data_quality", "3_description", "9_more"}
+    assert {"9_more/FIGURES.txt", "0_tables/processed_table.csv", "9_more/inputs/counts.csv",
             "9_more/run_info/record.json", "9_more/plotly.min.js"} <= set(names)
 
 
