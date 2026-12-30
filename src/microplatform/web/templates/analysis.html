@@ -414,9 +414,7 @@
         together, so the diversity figures carry no group tests.{% else %}When your samples form groups, the two
         diversity figures add group tests: these are <strong>exploratory</strong> (computed on the uploaded
         data, not corrected across this report, and not the tools' findings).{% endif %} To find which bacteria differ,
-        run “Find bacteria that differ” (miMic).</p>
-      {# "All samples | Split by label": only when the run drew both. Plain links; the other choices travel along. #}
-      {% if view.can_pool %}
+        run “Find bacteria that differ” (miMic).</p>{# "All samples | Split by label": only when the run drew both. Plain links; the other choices travel along. #}{%- if view.can_pool %}
         {% set picked = {"composition": composition or None,
                          "taxon_level": (taxon.rank if taxon and taxon.taxon else None),
                          "taxon": (taxon.taxon if taxon and taxon.taxon else None)} %}
@@ -430,7 +428,7 @@
             <a href="{{ url_for('main.analysis', run_id=view.run.id, samples='all', **picked) }}#samples">All samples</a>
           {% endif %}
         </nav>
-      {% endif %}
+      {%- endif %}
       {% if view.composition_levels %}
         {# Plain links: each rank's figures were drawn with the run, so switching re-runs nothing. #}
         {% set shown = view.composition_level(composition) %}
@@ -455,8 +453,8 @@
           <form class="taxon-pick" method="get" action="{{ url_for('main.analysis', run_id=view.run.id) }}#taxon">
             {% if view.composition_levels %}
               <input type="hidden" name="composition" value="{{ view.composition_level(composition) }}">
-            {% endif %}
-            {% if pooled %}<input type="hidden" name="samples" value="all">{% endif %}
+            {% endif %}{% if pooled %}
+            <input type="hidden" name="samples" value="all">{% endif %}
             <label for="taxon-level">Level</label>
             <select name="taxon_level" id="taxon-level"
                     data-choices="{{ url_for('main.taxon_names', run_id=view.run.id) }}">

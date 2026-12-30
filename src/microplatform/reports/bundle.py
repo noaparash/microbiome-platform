@@ -253,7 +253,7 @@ def figure_notes(run: Run, layout: Layout) -> str:
     order = list(MAIN)
     figures = sorted(load_manifest(run.figures_dir), key=lambda f: order.index(f.section) if f.section in order else 1)
     blocks = []
-    for fig in figures:
+    for fig in (f for f in figures if not f.view):  # the all-samples copies are explained in the README and report
         png = layout.dest(run.figures_dir / fig.files.get("png", ""))
         where = f"{png}  (SVG, interactive page and data: {MORE}/{png[:-4]}.*)" if png else fig.name
         lines = [where, f"  {fig.title}", f"  {fig.caption}"]
