@@ -127,6 +127,36 @@ def overview_figures(
                       replace(prevalence, caption=f"{prevalence.caption}{note} {DESCRIPTIVE}")]
 
 
+POOLED = "all"  # Figure.view of a figure drawn for all samples together
+POOLED_FIGURES = ("composition_pie", "alpha_diversity", "beta_pcoa")  # the overview figures that are split by label
+
+
+def split_differs(counts: pd.DataFrame, labels: pd.Series | None, label_kind: LabelKind | None) -> bool:
+    """True when the figures split by label differ from the same figures for all samples together: the labels
+    make groups (binary or categorical) and at least two different group names occur among the samples that
+    have reads. Only then does the page offer "All samples | Split by label"."""
+    if label_kind not in GROUPABLE or labels is None or (counts.to_numpy() < 0).any():
+        return False
+    with_reads = counts.loc[counts.sum(axis=1) > 0]
+    return sample_groups(with_reads.index, labels).nunique() >= 2
+
+
+def pooled_figures(
+    counts: pd.DataFrame,
+    settings: PreprocessSettings,
+    dataset: str | None = None,
+    palette: str = PALETTE_DEFAULT,
+    top_n: int = composition.MAX_TAXA,
+) -> list[Figure]:
+    """The figures that are split by label, drawn for all samples together: the same functions as for a run
+    without labels (``labels=None``). Each keeps its figure but is named ``<name>_all`` and has ``view="all"``,
+    so it sits beside the split one and replaces nothing."""
+    drawn = overview_figures(counts, settings, None, None, dataset=dataset, palette=palette, top_n=top_n)
+    drawn += composition_levels(counts, None, None, dataset=dataset, palette=palette)
+    keep = [f for f in drawn if f.name in POOLED_FIGURES or any(f.name == f"composition_pie_{r}" for r in composition.LINEAGE_RANKS)]
+    return [replace(f, name=f"{f.name}_{POOLED}", view=POOLED) for f in keep]
+
+
 def level_table(counts: pd.DataFrame, level: int | None) -> pd.DataFrame:
     """The table's columns added up by their lineage down to ``level`` (MIPMLP's number: 2 = phylum … 7 =
     species), as MIPMLP groups them: the first ``level`` ranks as written, so a taxon not named that deep

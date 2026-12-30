@@ -132,10 +132,11 @@ def download_file(name: str):
 def analysis(run_id: str):
     view = workflows.describe(_get_run(run_id))
     composition = request.args.get("composition")
+    pooled = request.args.get("samples") == "all" and view.can_pool  # "All samples" (else split by label)
     return render_template("analysis.html", view=view, email_enabled=_notifier() is not None,
-                           composition=composition, level=request.args.get("level"),
+                           composition=composition, level=request.args.get("level"), pooled=pooled,
                            taxon=workflows.taxon_lookup(view, request.args.get("taxon_level"),
-                                                        request.args.get("taxon"), composition))
+                                                        request.args.get("taxon"), composition, pooled=pooled))
 
 
 @bp.post("/runs/<run_id>/run")

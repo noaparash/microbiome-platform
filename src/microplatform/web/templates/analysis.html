@@ -410,10 +410,27 @@
       <h3 id="overview-heading">Description of your data <span class="muted optional">(not the analysis result)</span></h3>
       <p class="overview-note"><strong>Mostly descriptive.</strong> These figures show what your data looks like
         (composition, diversity and sparsity), computed from your uploaded table, with composition as relative
-        abundance (%). They are the same whichever task you ran. When your samples form groups, the two
+        abundance (%). They are the same whichever task you ran. {% if pooled %}Here all samples are shown
+        together, so the diversity figures carry no group tests.{% else %}When your samples form groups, the two
         diversity figures add group tests: these are <strong>exploratory</strong> (computed on the uploaded
-        data, not corrected across this report, and not the tools' findings). To find which bacteria differ,
+        data, not corrected across this report, and not the tools' findings).{% endif %} To find which bacteria differ,
         run “Find bacteria that differ” (miMic).</p>
+      {# "All samples | Split by label": only when the run drew both. Plain links; the other choices travel along. #}
+      {% if view.can_pool %}
+        {% set picked = {"composition": composition or None,
+                         "taxon_level": (taxon.rank if taxon and taxon.taxon else None),
+                         "taxon": (taxon.taxon if taxon and taxon.taxon else None)} %}
+        <nav class="level-switch" id="samples" aria-label="Samples in the figures">
+          <span>Show the figures for:</span>
+          {% if pooled %}
+            <a href="{{ url_for('main.analysis', run_id=view.run.id, **picked) }}#samples">Split by label</a>
+            <strong aria-current="true">All samples</strong>
+          {% else %}
+            <strong aria-current="true">Split by label</strong>
+            <a href="{{ url_for('main.analysis', run_id=view.run.id, samples='all', **picked) }}#samples">All samples</a>
+          {% endif %}
+        </nav>
+      {% endif %}
       {% if view.composition_levels %}
         {# Plain links: each rank's figures were drawn with the run, so switching re-runs nothing. #}
         {% set shown = view.composition_level(composition) %}
@@ -423,12 +440,12 @@
             {% if level == shown %}
               <strong aria-current="true">{{ level|capitalize }}</strong>
             {% else %}
-              <a href="{{ url_for('main.analysis', run_id=view.run.id, composition=level) }}#composition">{{ level|capitalize }}</a>
+              <a href="{{ url_for('main.analysis', run_id=view.run.id, composition=level, samples=('all' if pooled else None)) }}#composition">{{ level|capitalize }}</a>
             {% endif %}
           {% endfor %}
         </nav>
       {% endif %}
-      {% set overview_shown = view.overview_at(composition) %}
+      {% set overview_shown = view.overview_at(composition, pooled) %}
       {% if taxon %}
         {# The composition figures, then "Look at one taxon" beside them, then the rest of the overview. #}
         {{ figure_grid(view.run.id, overview_shown|selectattr("level")|list) }}
@@ -439,6 +456,7 @@
             {% if view.composition_levels %}
               <input type="hidden" name="composition" value="{{ view.composition_level(composition) }}">
             {% endif %}
+            {% if pooled %}<input type="hidden" name="samples" value="all">{% endif %}
             <label for="taxon-level">Level</label>
             <select name="taxon_level" id="taxon-level"
                     data-choices="{{ url_for('main.taxon_names', run_id=view.run.id) }}">
@@ -457,7 +475,7 @@
           </form>
           <p class="muted" id="taxon-help">{{ taxon.choices|length|count }} {{ taxon.plural }} named in your table,
             listed most abundant first. One bar per sample shows the taxon's share of that sample's whole total;
-            with groups, a box per group as well. Descriptive only: no test.</p>
+            {% if not pooled %}with groups, a box per group as well.{% else %}here all samples are together, so there is no box per group.{% endif %} Descriptive only: no test.</p>
           {% if taxon.error %}
             <div class="alert alert-error" role="alert">
               <p class="alert-message">{{ taxon.error.message }}</p>

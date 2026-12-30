@@ -60,10 +60,11 @@ def build_report(run: Run, layout=None) -> str:
     style = STYLE + (COMPARISONS_STYLE if comparisons else "")
     body.append(_footer(engine, record))
     title = f"Results report: {meta.get('counts_name', run.id)}"
+    script = SWITCH_JS + (SAMPLES_JS if any(f.view for f in manifest) else "")
     return (f"<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n"
             "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
             f"<title>{_e(title)}</title>\n<style>\n{_fonts()}{_root()}{style}</style>\n</head>\n<body>\n"
-            f"<div class=\"page\">\n{''.join(body)}</div>\n<script>\n{SWITCH_JS}</script>\n</body>\n</html>\n")
+            f"<div class=\"page\">\n{''.join(body)}</div>\n<script>\n{script}</script>\n</body>\n</html>\n")
 
 
 # --- the parts ---------------------------------------------------------------------------------------------
@@ -115,9 +116,21 @@ def _section(run: Run, key: str, heading: str, figs: list[ExportedFigure], level
     return "".join(out)
 
 
+def _either(run: Run, fig: ExportedFigure, pooled: dict[str, ExportedFigure]) -> str:
+    """A figure; when the run also drew it for all samples together, both, the switch showing one of them."""
+    twin = pooled.get(f"{fig.name}_all")
+    if twin is None:
+        return _figure(run, fig)
+    return (f"<div class=\"vw\" data-view=\"split\">{_figure(run, fig)}</div>"
+            f"<div class=\"vw\" data-view=\"all\" hidden>{_figure(run, twin)}</div>\n")
+
+
 def _overview(run: Run, figs: list[ExportedFigure], level: str) -> str:
     """The overview in the run's order, the composition figures once, at a place of their own with a switch
-    (one block per rank; only the ranks the run drew)."""
+    (one block per rank; only the ranks the run drew). A run that also drew the figures split by label for all
+    samples together gets "Show the figures for: Split by label | All samples" (both are in the page)."""
+    pooled = {f.name: f for f in figs if f.view}
+    figs = [f for f in figs if not f.view]
     ranks = defaultdict(list)
     for fig in figs:
         if fig.level:
@@ -125,16 +138,20 @@ def _overview(run: Run, figs: list[ExportedFigure], level: str) -> str:
     drawn = [r for r in RANKS if r in ranks]
     shown = level if level in drawn else (COMPOSITION_DEFAULT if COMPOSITION_DEFAULT in drawn else (drawn[:1] or [""])[0])
     out, placed = [], False
+    if pooled:
+        out.append("<div class=\"switcher\"><label for=\"smp\">Show the figures for:</label>"
+                   "<select id=\"smp\"><option value=\"split\" selected>Split by label</option>"
+                   "<option value=\"all\">All samples</option></select></div>\n")
     for fig in figs:
         if not fig.level:
-            out.append(_figure(run, fig))
+            out.append(_either(run, fig, pooled))
         elif not placed:
             placed = True
-            out.append(_composition(run, ranks, drawn, shown))
+            out.append(_composition(run, ranks, drawn, shown, pooled))
     return "".join(out)
 
 
-def _composition(run: Run, ranks: dict, drawn: list[str], shown: str) -> str:
+def _composition(run: Run, ranks: dict, drawn: list[str], shown: str, pooled: dict | None = None) -> str:
     out = ["<div class=\"group\">Composition: what the samples are made of</div>\n"]
     if len(drawn) > 1:
         options = "".join(f"<option value=\"{r}\"{' selected' if r == shown else ''}>{r.capitalize()}</option>"
@@ -144,7 +161,7 @@ def _composition(run: Run, ranks: dict, drawn: list[str], shown: str) -> str:
     for rank in drawn:
         hidden = "" if rank == shown else " hidden"
         out.append(f"<div class=\"comp\" data-level=\"{rank}\"{hidden}>"
-                   + "".join(_figure(run, f) for f in ranks[rank]) + "</div>\n")
+                   + "".join(_either(run, f, pooled or {}) for f in ranks[rank]) + "</div>\n")
     return "".join(out)
 
 
@@ -360,6 +377,18 @@ COMPARISONS_STYLE = """\
 .scroll{overflow-x:auto}
 table{border-collapse:collapse;width:100%;font-size:.9rem}
 th,td{text-align:left;padding:5px 10px 5px 0;border-bottom:1px solid var(--border);vertical-align:top}
+"""
+
+SAMPLES_JS = """\
+(function () {
+  var select = document.getElementById("smp");
+  if (!select) return;
+  function show(view) {
+    document.querySelectorAll(".vw").forEach(function (block) { block.hidden = block.dataset.view !== view; });
+  }
+  select.addEventListener("change", function (e) { show(e.target.value); });
+  show(select.value);
+})();
 """
 
 SWITCH_JS = """\

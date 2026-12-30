@@ -205,16 +205,24 @@ class RunView:
             return own
         return COMPOSITION_DEFAULT if COMPOSITION_DEFAULT in levels or not levels else levels[0]
 
-    def overview_at(self, level: str | None = None) -> list[figures.ExportedFigure]:
-        """The overview with its composition figures at ``level`` (the run's level by default), where phylum's are."""
+    @property
+    def can_pool(self) -> bool:
+        """True when the figures split by label were also drawn for all samples together (a run whose labels
+        make at least two groups): the page then offers "All samples | Split by label"."""
+        return any(f.view == overview.POOLED for f in self.figures)
+
+    def overview_at(self, level: str | None = None, pooled: bool = False) -> list[figures.ExportedFigure]:
+        """The overview with its composition figures at ``level`` (the run's level by default), where phylum's are.
+        ``pooled``: the figures that are split by label, for all samples together (when ``can_pool``)."""
         shown = self.composition_level(level)
-        overview_figs = [f for f in self.figures if f.section == "overview"]
+        overview_figs = [f for f in self.figures if f.section == "overview" and not f.view]
+        together = {f.name: f for f in self.figures if f.view == overview.POOLED} if pooled else {}
         out, placed = [], False
         for fig in overview_figs:
             if not fig.level:
-                out.append(fig)
+                out.append(together.get(f"{fig.name}_{overview.POOLED}", fig))
             elif not placed:  # the first composition figure's place: the chosen rank's figures, in order
-                out.extend(f for f in overview_figs if f.level == shown)
+                out.extend(together.get(f"{f.name}_{overview.POOLED}", f) for f in overview_figs if f.level == shown)
                 placed = True
         return out
 
@@ -553,6 +561,10 @@ def run_goal(run: runs.Run, goal_id: str, cache_dir: Path | None = None, choices
         # The same composition at every finer rank the table names, for the page's "Composition at" switch.
         figures.export(overview.composition_levels(dataset.raw_counts, dataset.labels, dataset.label_kind,
                                                    dataset=_dataset_name(run)), run.figures_dir)
+        if overview.split_differs(dataset.raw_counts, dataset.labels, dataset.label_kind):
+            # The figures split by label, once more for all samples together (the page's "All samples" view).
+            figures.export(overview.pooled_figures(dataset.raw_counts, dataset.settings,
+                                                   dataset=_dataset_name(run)), run.figures_dir)
         _save_sample_tables(run, dataset)
         # Absolute: the engines change into this folder, so a relative one (mp.analyze(out_dir="runs"))
         # would point somewhere else once inside it.
@@ -600,9 +612,11 @@ def taxon_choices(run: runs.Run, rank: str) -> list[str]:
     return names
 
 
-def look_at_taxon(run: runs.Run, rank: str, taxon: str) -> tuple[str, list[figures.ExportedFigure]]:
+def look_at_taxon(run: runs.Run, rank: str, taxon: str,
+                  pooled: bool = False) -> tuple[str, list[figures.ExportedFigure]]:
     """Draw one taxon (``overview.taxon_figures``) in every format, or reuse it if it was drawn already; returns
-    the folder (inside ``Run.taxa_dir``) and its figures. ``UserFacingError`` if the rank or taxon is not offered."""
+    the folder (inside ``Run.taxa_dir``) and its figures. ``UserFacingError`` if the rank or taxon is not offered.
+    ``pooled`` draws it for all samples together (no labels, as a run without labels does), in a folder of its own."""
     if rank not in taxon_ranks(run):
         raise UserFacingError(f"Composition was not drawn at {rank} level for this run.",
                               "Choose one of the levels offered.")
@@ -610,12 +624,12 @@ def look_at_taxon(run: runs.Run, rank: str, taxon: str) -> tuple[str, list[figur
     if taxon not in set(taxon_choices(run, rank)):
         raise UserFacingError(f"“{taxon}” is not a {rank} in your table.",
                               f"Choose one from the list of {composition.PLURALS[rank]} (start typing to search it).")
-    folder = overview.taxon_file_name(rank, taxon)
+    folder = overview.taxon_file_name(rank, taxon) + (f"_{overview.POOLED}" if pooled else "")
     done = run.taxa_dir / folder
     if not (done / "figures.json").exists():
         counts = count_matrix(run.counts())
         label_profile = _profile_labels(run, list(counts.index), issues=[])
-        usable = label_profile is not None and label_profile.ok
+        usable = label_profile is not None and label_profile.ok and not pooled
         drawn = overview.taxon_figures(counts, rank, taxon, label_profile.values if usable else None,
                                        label_profile.kind if usable else None)
         work = run.taxa_dir / f".drawing-{uuid.uuid4().hex}"  # drawn aside, then put in place whole
@@ -646,7 +660,7 @@ class TaxonLookup:
 
 
 def taxon_lookup(view: RunView, rank: str | None = None, taxon: str | None = None,
-                 composition: str | None = None) -> TaxonLookup | None:
+                 composition: str | None = None, pooled: bool = False) -> TaxonLookup | None:
     """"Look at one taxon" for the results page (None if the run has no composition figures): ``rank`` if it is
     offered, else the composition rank shown; with ``taxon``, its figures, drawn now if they are not yet."""
     ranks = view.taxon_ranks
@@ -660,7 +674,7 @@ def taxon_lookup(view: RunView, rank: str | None = None, taxon: str | None = Non
     if not taxon:
         return found
     try:
-        folder, figs = look_at_taxon(view.run, rank, taxon)
+        folder, figs = look_at_taxon(view.run, rank, taxon, pooled=pooled and view.can_pool)
     except UserFacingError as exc:
         return replace(found, error={"message": exc.message, "fix": exc.fix})
     return replace(found, folder=folder, figures=figs)
@@ -679,7 +693,7 @@ def taxon_ranks(run: runs.Run) -> list[str]:
 
 
 def _drawn_ranks(figs: list[figures.ExportedFigure]) -> list[str]:
-    drawn = {f.level for f in figs if f.section == "overview" and f.level}
+    drawn = {f.level for f in figs if f.section == "overview" and f.level and not f.view}
     return [rank for rank in RANKS if rank in drawn]
 
 

@@ -154,6 +154,7 @@ class Figure:
     # "Method details", so the caption stays short.
     details: str = ""
     level: str = ""  # composition figures: the rank they show (the page shows one rank at a time)
+    view: str = ""  # "all": the same figure drawn for all samples together, not split by label ("" = the usual figure)
     hover_data: tuple[str, ...] = ()  # bar, box: columns passed to the hover as %{customdata[0]}, …
     legend: bool = True  # composition, pie: False when there are too many taxa to list (hover names them)
 
@@ -173,6 +174,7 @@ class ExportedFigure:
     original_label: str = ""  # files["original_<format>"]: the tool's own drawing of the same result
     details: str = ""  # Figure.details: the fine print, under "Method details"
     level: str = ""  # Figure.level: a composition figure's rank ("" for every other figure)
+    view: str = ""  # Figure.view: "all" for the all-samples version of a figure that is split by label
 
 
 @dataclass
@@ -413,6 +415,7 @@ def export(figures: list[Figure], out_dir: Path) -> list[ExportedFigure]:
         exported.append(ExportedFigure(
             fig.name, fig.title, fig.caption, files, fig.section, tall=fig.kind == "barh", wide=_is_wide(fig),
             original_label=fig.original_label if fig.originals else "", details=fig.details, level=fig.level,
+            view=fig.view,
         ))
     _add_to_manifest(exported, out_dir)
     return exported

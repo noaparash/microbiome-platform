@@ -84,6 +84,9 @@ FOLDER_TEXT = {
     "2_data_quality": "quality checks of the uploaded table (sequencing depth, taxa per sample)",
     "3_description": "what the data looks like (composition, diversity, sparsity): descriptive, the same for "
                      "every tool, not the analysis result",
+    "3_description/all_samples": "the figures that are split by label, drawn for all samples together (the "
+                                 "results page's \"All samples\" view): composition pies, diversity and PCoA; "
+                                 "no group tests",
     "3_description/composition_bars": "composition at each taxonomy level, 1_phylum … 6_species",
     "3_description/composition_pie": "the same as pie charts, 1_phylum … 6_species",
     "9_more": "everything else, in the same order as the folders above",

@@ -19,7 +19,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import pandas as pd
@@ -33,6 +33,7 @@ TABLES = "0_tables"  # a table sits at the path of its picture folder, under thi
 MORE = "9_more"
 COMPARISONS = "comparisons"
 PLOTLY_FILE = f"{MORE}/plotly.min.js"
+POOLED_FOLDER = "all_samples"  # inside a picture folder: the figures drawn for all samples together
 LEVELS = ("phylum", "class", "order", "family", "genus", "species", "leaves")  # the tree's order, 1 … 7
 FAMILY_NAMES = {"mimic_overview": "pairs_overview"}  # one name for the pair chart, not "overview" twice
 
@@ -135,7 +136,11 @@ def family(fig: ExportedFigure) -> tuple[str, str] | None:
 
 
 def _stem(fig: ExportedFigure) -> tuple[str, str]:
-    """(sub-folder, file stem) of a figure inside its section folder."""
+    """(sub-folder, file stem) of a figure inside its section folder. A figure drawn for all samples together
+    (``view``) goes in ``all_samples/``, named as its split twin."""
+    if fig.view:
+        sub, stem = _stem(replace(fig, name=fig.name[: -len(fig.view) - 1], view=""))
+        return "/".join(p for p in (POOLED_FOLDER, sub) if p), stem
     leveled = family(fig)
     if leveled and leveled[1] in LEVELS:
         base, level = leveled
