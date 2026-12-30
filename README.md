@@ -132,7 +132,10 @@ Every figure carries a one-line caption saying what it shows and how to read it.
 (`0_tables`, `1_results`, `2_data_quality`, `3_description`, `9_more`). `report.html` shows every figure with its
 caption and method details, in reading order, in a single page that works offline. `0_tables` holds the tables to
 open, `1_results`, `2_data_quality` and `3_description` hold the pictures (PNG) under the same folder names, and
-everything else is in `9_more`, including the exact numbers drawn in each picture, next to its SVG.
+everything else is in `9_more`, including the exact numbers drawn in each picture, next to its SVG. When your labels make
+two or more groups, the composition pies, the diversity figures and the PCoA are also drawn for all samples together
+(the switch "Show the figures for: All samples | Split by label" on the results page and in `report.html`); the ZIP keeps
+those in `3_description/all_samples/` (PNG) and `9_more/3_description/all_samples/` (SVG, interactive page, CSV).
 
 ---
 

@@ -68,6 +68,19 @@ showing the data) or a **statistical test** (a yes/no question answered with a p
   switches level.
 - **Type:** descriptive. Made from the uploaded table, not the transformed table the tools use.
 
+### Split by label or all samples
+- **What it does:** when your labels make two or more groups, the results page and `report.html` show
+  "Show the figures for: Split by label | All samples" at the top of the description of your data. "Split by label"
+  is the default and shows the figures as described in this guide.
+- **What "All samples" changes:** only the figures that are split by label: the pies (one average pie, at every
+  level), alpha diversity (one box, no group test), beta diversity (one PCoA map, no group colours, no ellipses, no
+  PERMANOVA or PERMDISP) and, under "Look at one taxon", the bar per sample without the box per group. They are
+  drawn by the same code as for a run without labels, so their numbers are the numbers such a run gives.
+  Composition bars, taxa per sample, prevalence and everything a tool found stay the same.
+- **In the ZIP:** the all-samples pictures are in `3_description/all_samples/`, and the SVG, interactive pages and
+  CSV behind them in `9_more/3_description/all_samples/` (they have no `_tests.csv`: there are no tests).
+- **Type:** descriptive (the split figures with group tests are exploratory, as above).
+
 ### Average composition (phylum), the pie(s)
 - **What it shows:** the average share of each phylum: one pie for all samples, or one pie per
   group when the data has labels. Each sample counts equally.

@@ -286,6 +286,16 @@ Templates of all three are on the website (in every error message, and under
     if your table has any). Your file's name is the heading of the image (PNG
     at 300 dpi, and SVG).
   - **Average composition:** a pie, one per group. The colours match the bars.
+  - **Show the figures for: All samples | Split by label:** at the top of "Description of your data", when your
+    labels make at least two groups (binary or categorical; with no labels, a continuous label or a single group
+    there is nothing to switch). "Split by label" is what the page shows by default. "All samples" draws the same
+    figures with every sample together, exactly as for a run without labels: one average pie, alpha diversity as
+    one box, one PCoA with no group colours, no ellipses and no group tests, and, under "Look at one taxon", the
+    bar per sample without the box per group. It changes only these figures (the composition pies, alpha
+    diversity, PCoA and the box under "Look at one taxon"): the composition bars, taxa per sample, prevalence,
+    what a tool found and the tables stay the same. Your choice of level and taxon is kept when you switch, and
+    the switch is kept when you change level or taxon. `report.html` has both views with the same switch, and
+    the ZIP keeps the all-samples figures in `all_samples` folders (see "The results ZIP" in the README).
   - **Composition at a finer level:** the composition figures open at the run's level (species unless
     you chose another in Plan; phylum for a table used as it is). Above them, "Show composition at"
     switches the bars and the pie between phylum and each finer level your table names (class, order,

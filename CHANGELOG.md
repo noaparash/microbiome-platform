@@ -14,6 +14,12 @@ All notable changes to `microplatform`. The format follows
   `beta_pcoa_explained_variance` and one `composition_bars/<n>_<rank>_percent` table per taxonomy level. They hold
   the numbers of the descriptive figures, computed with the run; a run made before has none.
 
+- A switch "Show the figures for: All samples | Split by label" in the description of the data (results page and
+  `report.html`), for runs whose labels make two or more groups. "All samples" draws the composition pies, alpha
+  diversity, PCoA and, under "Look at one taxon", the bars, as a run without labels does. The default is unchanged.
+  The ZIP adds them in `all_samples/` folders (`3_description`, and `9_more/3_description`); every other file of the
+  ZIP is unchanged, except `README.txt` (one line) and `report.html` (both views). A run made before has no switch.
+
 ### Fixed
 - When analyses run inside the web processes (`MICROPLATFORM_JOBS=thread`, the default, for example one container without
   the worker service), gunicorn no longer restarts each process after about 1,000 requests, which stopped the analysis
